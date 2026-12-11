@@ -87,7 +87,7 @@ function PinGate({ onUnlock, expectedPin, showHint }) {
         <button type="submit" className="btn btn-gold w-full">
           Unlock
         </button>
-        {showHint && <p className="gate-hint">Default PIN: 1234 (change it in Settings)</p>}
+        {showHint && <p className="gate-hint">Default PIN: 5911 (change it in Settings)</p>}
       </form>
     </div>
   );
@@ -216,7 +216,7 @@ export default function StaffPage() {
   const seenIds = useRef(new Set());
   const primed = useRef(false);
 
-  const staffPin = settings?.staff_pin || '1234';
+  const staffPin = settings?.staff_pin || '5911';
   const shopOpen = settings?.shop_open !== false;
   const upiId = settings?.upi_id || RESTAURANT.defaultUpi;
 
@@ -425,7 +425,7 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
   const [newName, setNewName] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newCat, setNewCat] = useState(CATEGORIES[0]);
-  const [pin, setPin] = useState(settings?.staff_pin || '1234');
+  const [pin, setPin] = useState(settings?.staff_pin || '5911');
   const [upi, setUpi] = useState(upiId);
 
   useEffect(() => {
@@ -473,7 +473,7 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
   };
 
   const saveSettings = async () => {
-    const cleanPin = String(pin || '').trim() || '1234';
+    const cleanPin = String(pin || '').trim() || '5911';
     const cleanUpi = String(upi || '').trim() || RESTAURANT.defaultUpi;
     setSettings((s) => ({ ...s, staff_pin: cleanPin, upi_id: cleanUpi }));
     await api.updateSettings({ staff_pin: cleanPin, upi_id: cleanUpi });

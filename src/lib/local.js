@@ -15,7 +15,7 @@ const K = {
 
 export const DEFAULT_SETTINGS = {
   shop_open: true,
-  staff_pin: '1234',
+  staff_pin: '5911',
   upi_id: 'goldenfood@upi',
 };
 
