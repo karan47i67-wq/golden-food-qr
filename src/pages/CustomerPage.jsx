@@ -221,6 +221,11 @@ export default function CustomerPage() {
   if (placedOrder) {
     return (
       <div className="page customer-page">
+        {placedOrder.payment_mode === "UPI" && !placedOrder.payment_verified && (
+          <div style={{ margin: "12px 16px 0", padding: "12px 14px", borderRadius: "12px", background: "#3b2e12", border: "1px solid #F5C542", color: "#F5C542", textAlign: "center", fontWeight: 700, fontSize: "14px" }}>
+            ⏳ Waiting for UPI Payment Verification — Please complete payment on your UPI app or show receipt at the counter. Order will prepare once verified.
+          </div>
+        )}
         <Confirmation
           order={placedOrder}
           onNewOrder={() => {

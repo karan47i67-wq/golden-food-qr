@@ -48,8 +48,8 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
       return;
     }
     const lastTs = Number(localStorage.getItem("gf_last_order_ts") || 0);
-    if (Date.now() - lastTs < 120000) {
-      setError("Please wait 2 minutes before placing another order.");
+    if (Date.now() - lastTs < 10000) {
+      setError("Please wait 10 seconds before placing another order.");
       return;
     }
     if (!trimmed) {
