@@ -5,8 +5,8 @@ import { isVeg, rupee } from '../lib/format.js';
 
 // Crowd-favourite dishes surfaced as a 1-tap swipeable strip.
 const CRAVING_NAMES = [
-  'Cheese Burger',
-  'Paneer Momos',
+  'Veg Burger',
+  'Veg Momos',
   'Cheese Margherita 8"',
   'Tandoori Chicken Half',
   'Butter Chicken Half (Bone)',

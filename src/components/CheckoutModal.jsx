@@ -4,6 +4,7 @@ import { LIMITS, RESTAURANT, rupee } from '../lib/format.js';
 const NAME_KEY = 'gf_name';
 
 export default function CheckoutModal({ open, onClose, cart, total, count, onSubmit, serverError }) {
+  const [phone, setPhone] = useState("");
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(NAME_KEY) || '';
@@ -41,6 +42,16 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
   const submit = async (mode) => {
     if (submitting) return; // hard block double-taps
     const trimmed = name.trim();
+    const cleanPhone = phone.replace(/\D/g, "");
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    const lastTs = Number(localStorage.getItem("gf_last_order_ts") || 0);
+    if (Date.now() - lastTs < 120000) {
+      setError("Please wait 2 minutes before placing another order.");
+      return;
+    }
     if (!trimmed) {
       setError('Please enter your name to continue.');
       return;
@@ -54,8 +65,8 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
     setError('');
     setSubmitting(mode);
     try {
-      const ok = await onSubmit({ customer_name: trimmed, order_type: orderType, payment_mode: mode });
-      if (!ok) setSubmitting(null);
+      const ok = await onSubmit({ customer_name: `${trimmed} (${cleanPhone})`, order_type: orderType, payment_mode: mode });
+      if (ok) { localStorage.setItem("gf_last_order_ts", String(Date.now())); setPhone(""); } else { setSubmitting(null); }
     } catch (e) {
       console.error(e);
       setSubmitting(null);
@@ -90,6 +101,19 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
               disabled={!!submitting}
             />
           </label>
+        <label className="field">
+          <span className="field-label">Mobile Number (10 Digits) *</span>
+          <input
+            className="text-input"
+            type="tel"
+            inputMode="numeric"
+            maxLength={10}
+            placeholder="e.g. 9876543210"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+            disabled={!!submitting}
+          />
+        </label>
 
           <div className="field">
             <span className="field-label">Order Type</span>

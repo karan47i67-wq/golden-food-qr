@@ -139,12 +139,23 @@ function OrderCard({ order, isNew, onReady, onComplete }) {
         <strong>{rupee(order.total)}</strong>
       </div>
 
+      {(() => {
+        const m = (order.customer_name || "").match(/(\d{10})/);
+        return m ? (
+          <a href={`tel:${m[1]}`} className="btn" style={{display:"block",textAlign:"center",marginBottom:"8px",background:"#222",color:"#F5C542",border:"1px solid #F5C542",textDecoration:"none"}}>
+            📞 Call {m[1]}
+          </a>
+        ) : null;
+      })()}
       <div className="oc-actions">
         <button type="button" className="btn btn-ready" onClick={onReady} disabled={isReady}>
           {isReady ? '✓ Ready' : '✓ Mark Ready'}
         </button>
         <button type="button" className="btn btn-complete" onClick={onComplete}>
           Complete
+        </button>
+        <button type="button" className="btn" style={{background:"#3b1212",color:"#ff6b6b",border:"1px solid #ff6b6b"}} onClick={() => { if(window.confirm("Reject & remove this fake/cancelled order?")) onComplete(); }}>
+          ✕ Reject
         </button>
       </div>
     </div>

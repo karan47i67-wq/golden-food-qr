@@ -52,7 +52,7 @@ export const MENU_SEED = [
   { name: "Cream Salad Burger", price: 50, category: "Burger" },
   { name: "Noodle Cream Burger", price: 60, category: "Burger" },
   { name: "Veggie Burger", price: 70, category: "Burger" },
-  { name: "Cheese Burger", price: 80, category: "Burger" },
+  { name: "Veg Burger", price: 80, category: "Burger" },
   { name: "Tandoori Burger", price: 90, category: "Burger" },
   { name: "Big Burger", price: 90, category: "Burger" },
   { name: "Paneer Burger", price: 120, category: "Burger" },
@@ -157,7 +157,7 @@ export const MENU_SEED = [
   { name: "Chicken Tom Yum Soup", price: 150, category: "Soup" },
   // Momos & Dip
   { name: "Veg Momos", price: 60, category: "Momos & Dip" },
-  { name: "Paneer Momos", price: 80, category: "Momos & Dip" },
+  { name: "Veg Momos", price: 80, category: "Momos & Dip" },
   { name: "Chicken Momos", price: 100, category: "Momos & Dip" },
   { name: "Mayonnaise DIP", price: 30, category: "Momos & Dip" },
   { name: "Tandoori DIP", price: 30, category: "Momos & Dip" },
