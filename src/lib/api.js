@@ -287,3 +287,21 @@ export function subscribeSettings(onChange) {
     unsub();
   };
 }
+
+
+function getStoredPin() {
+  try { return sessionStorage.getItem("gf_staff_pin") || localStorage.getItem("gf_staff_pin") || ""; } catch { return ""; }
+}
+
+export async function verifyOrderPayment(id) {
+  if (isSupabaseConfigured && supabase) {
+    const pin = getStoredPin();
+    if (pin) {
+      const { error } = await supabase.rpc("staff_verify_payment", { p_pin: pin, p_order_id: id });
+      if (!error) return true;
+    }
+    const { error } = await supabase.from("orders").update({ payment_verified: true }).eq("id", id);
+    if (error) warn("verifyOrderPayment", error);
+  }
+  return true;
+}

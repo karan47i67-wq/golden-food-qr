@@ -16,7 +16,7 @@ const K = {
 export const DEFAULT_SETTINGS = {
   shop_open: true,
   staff_pin: '5911',
-  upi_id: 'goldenfood@upi',
+  upi_id: '8427425827@pthdc',
 };
 
 const channel = (() => {

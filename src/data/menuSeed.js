@@ -299,6 +299,7 @@ export const MENU_SEED = [
   { name: "Pineapple Juice", price: 50, category: "Shakes & Drinks" },
   { name: "Apple Juice", price: 70, category: "Shakes & Drinks" },
   { name: "Gajjar Juice", price: 70, category: "Shakes & Drinks" },
+  { name: "Pomegranate Juice", price: 100, category: "Shakes & Drinks" },
   { name: "Detox Drink", price: 90, category: "Shakes & Drinks" },
   { name: "Virgin Mojito", price: 90, category: "Shakes & Drinks" },
   { name: "Green Apple Mojito", price: 90, category: "Shakes & Drinks" },

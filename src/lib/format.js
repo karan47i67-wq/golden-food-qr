@@ -10,7 +10,7 @@ export const RESTAURANT = {
   prepTimeText: 'Every order will be ready in 15-20 mins',
   prepShort: '15–20 mins prep',
   rating: '4.5',
-  defaultUpi: 'goldenfood@upi',
+  defaultUpi: '8427425827@pthdc',
 };
 
 export const LIMITS = {

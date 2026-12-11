@@ -147,7 +147,30 @@ function OrderCard({ order, isNew, onReady, onComplete }) {
           </a>
         ) : null;
       })()}
-      <div className="oc-actions">
+      {isUpi && (
+          <div style={{ marginBottom: "8px" }}>
+            {order.payment_verified ? (
+              <div style={{ padding: "6px 10px", borderRadius: "8px", background: "#123b22", color: "#4ade80", border: "1px solid #4ade80", fontWeight: 700, textAlign: "center", fontSize: "13px" }}>
+                ✓ UPI Payment Verified
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "100%", background: "#3b2e12", color: "#F5C542", border: "1px solid #F5C542", fontWeight: 700 }}
+                onClick={async () => {
+                  if (window.confirm("Confirm payment received on Soundbox / UPI App?")) {
+                    await verifyOrderPayment(order.id);
+                    if (typeof refresh === "function") refresh();
+                  }
+                }}
+              >
+                ₹ Verify UPI Payment Received
+              </button>
+            )}
+          </div>
+        )}
+        <div className="oc-actions">
         <button type="button" className="btn btn-ready" onClick={onReady} disabled={isReady}>
           {isReady ? '✓ Ready' : '✓ Mark Ready'}
         </button>
