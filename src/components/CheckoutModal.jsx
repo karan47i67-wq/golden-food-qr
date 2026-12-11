@@ -34,9 +34,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
     try {
       localStorage.setItem(NAME_KEY, name);
       localStorage.setItem(PHONE_KEY, phone);
-    } catch {
-      // ignore
-    }
+    } catch {}
   }, [name, phone]);
 
   useEffect(() => {
@@ -171,6 +169,21 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
             </ul>
           </div>
 
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: '8px',
+              background: 'rgba(245, 197, 66, 0.12)',
+              border: '1px solid #F5C542',
+              color: '#F5C542',
+              fontSize: '12px',
+              textAlign: 'center',
+              fontWeight: 600,
+            }}
+          >
+            ℹ️ Cash &amp; UPI payments are accepted at the counter only.
+          </div>
+
           {overLimit && (
             <p className="limit-note">
               Max {LIMITS.maxItems} items or {rupee(LIMITS.maxTotal)} per order. For bulk/party orders, please visit counter
@@ -192,7 +205,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
               <span className="spinner" aria-hidden="true" />
             ) : (
               <>
-                💵 Pay at Counter <span className="btn-sub">(Cash / UPI)</span>
+                💵 Pay Cash at Counter <span className="btn-sub">{rupee(total)}</span>
               </>
             )}
           </button>
@@ -207,7 +220,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
               <span className="spinner" aria-hidden="true" />
             ) : (
               <>
-                📲 Place Order &amp; Pay UPI <span className="btn-sub">{rupee(total)}</span>
+                📲 Pay UPI at Counter <span className="btn-sub">(Scan QR at Counter · {rupee(total)})</span>
               </>
             )}
           </button>
