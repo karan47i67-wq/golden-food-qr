@@ -128,6 +128,21 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
           {isUpi ? '📲 UPI APP PAY – CHECK SOUNDBOX' : '💵 PAY AT COUNTER'}
         </span>
       </div>
+      <div
+        style={{
+          margin: '8px 0',
+          padding: '8px 10px',
+          borderRadius: '8px',
+          background: '#3b1212',
+          border: '1.5px solid #ff6b6b',
+          color: '#ffd166',
+          fontWeight: 800,
+          fontSize: '12px',
+          textAlign: 'center',
+        }}
+      >
+        ⚠️ NOTE: PEHLA COUNTER TE PAYMENT CHECK KARO ({isUpi ? 'UPI SOUNDBOX' : 'CASH'}) — FER ORDER READY KARO!
+      </div>
 
       <div className="oc-name">{order.customer_name}</div>
 
@@ -285,6 +300,12 @@ export default function StaffPage() {
   const [flash, setFlash] = useState([]);
   const [toast, setToast] = useState('');
   const [wakeState, setWakeState] = useState('off');
+  const [summary, setSummary] = useState({ totalSale: 0, upiSale: 0, counterSale: 0, totalOrders: 0, completedCount: 0 });
+
+  useEffect(() => {
+    if (!authed) return;
+    api.getTodaySummary().then(setSummary).catch(() => {});
+  }, [authed, orders]);
 
   const { settings, setSettings } = useSettings();
   const { items, setItems } = useMenu();
@@ -464,6 +485,18 @@ export default function StaffPage() {
       )}
 
       {syncError && <div className="mode-banner">{syncError}</div>}
+      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', margin: '12px 16px 0' }}>
+        <div style={{ background: '#1c1915', border: '1px solid #3a3122', borderRadius: '12px', padding: '12px' }}>
+          <div style={{ fontSize: '11px', opacity: 0.75 }}>TODAY&apos;S TOTAL SALE</div>
+          <div style={{ fontSize: '20px', fontWeight: 800, color: '#F5C542' }}>{rupee(summary.totalSale)}</div>
+          <div style={{ fontSize: '11px', opacity: 0.7 }}>{summary.totalOrders} orders · {summary.completedCount} completed</div>
+        </div>
+        <div style={{ background: '#1c1915', border: '1px solid #3a3122', borderRadius: '12px', padding: '12px' }}>
+          <div style={{ fontSize: '11px', opacity: 0.75 }}>UPI vs COUNTER</div>
+          <div style={{ fontSize: '14px', fontWeight: 700, color: '#4ade80', marginTop: '4px' }}>📲 UPI: {rupee(summary.upiSale)}</div>
+          <div style={{ fontSize: '14px', fontWeight: 700, color: '#60a5fa' }}>💵 Counter: {rupee(summary.counterSale)}</div>
+        </div>
+      </section>
 
       <nav className="staff-tabs">
         <button type="button" className={`staff-tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
