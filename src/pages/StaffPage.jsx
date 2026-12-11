@@ -285,6 +285,12 @@ export default function StaffPage() {
   const [flash, setFlash] = useState([]);
   const [toast, setToast] = useState('');
   const [wakeState, setWakeState] = useState('off');
+  const [summary, setSummary] = useState({ totalSale: 0, upiSale: 0, counterSale: 0, totalOrders: 0, completedCount: 0 });
+
+  useEffect(() => {
+    if (!authed) return;
+    api.getTodaySummary().then(setSummary).catch(() => {});
+  }, [authed, orders]);
 
   const { settings, setSettings } = useSettings();
   const { items, setItems } = useMenu();
@@ -697,4 +703,3 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
     </main>
   );
 }
-

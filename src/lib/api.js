@@ -347,3 +347,48 @@ export function subscribeSettings(onChange) {
     unsub();
   };
 }
+export async function getTodaySummary() {
+  const d = new Date();
+  const today =
+    d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+  let list = [];
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id, token_number, customer_name, payment_mode, total, status, created_at')
+        .eq('order_date', today)
+        .neq('status', 'CANCELLED')
+        .order('token_number', { ascending: false });
+      if (error) throw error;
+      list = Array.isArray(data) ? data : [];
+    } catch (e) {
+      warn('getTodaySummary', e);
+    }
+  } else {
+    list = local.listOrders().filter((o) => o.order_date === today && o.status !== 'CANCELLED');
+  }
+
+  let totalSale = 0;
+  let upiSale = 0;
+  let counterSale = 0;
+  let completedCount = 0;
+
+  for (const o of list) {
+    const amt = Number(o.total) || 0;
+    totalSale += amt;
+    if (o.payment_mode === 'UPI') upiSale += amt;
+    else counterSale += amt;
+    if (o.status === 'COMPLETED') completedCount += 1;
+  }
+
+  return {
+    totalSale,
+    upiSale,
+    counterSale,
+    totalOrders: list.length,
+    completedCount,
+    orders: list,
+  };
+}
