@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './api.js';
 import { buildSeedMenu, readMenuCache, writeMenuCache } from './menu.js';
 import { readCart, writeCart } from './local.js';
 import { LIMITS } from './format.js';
 
-// Menu: instant render from cache/seed, then a silent background refresh.
 export function useMenu() {
   const [items, setItems] = useState(() => readMenuCache() || buildSeedMenu());
   const [loading, setLoading] = useState(true);
@@ -42,7 +41,7 @@ export function useSettings() {
     try {
       unsub = api.subscribeSettings((s) => s && setSettings(s));
     } catch {
-      /* ignore */
+      // ignore
     }
     return () => unsub();
   }, []);
@@ -50,22 +49,28 @@ export function useSettings() {
   return { settings, setSettings };
 }
 
-// Active orders for the staff panel (realtime + polling fallback baked in).
 export function useActiveOrders(enabled = true) {
   const [orders, setOrders] = useState([]);
+  const [syncError, setSyncError] = useState(null);
+  const subRef = useRef(null);
 
   useEffect(() => {
     if (!enabled) return undefined;
-    let unsub = () => {};
-    try {
-      unsub = api.subscribeOrders(setOrders);
-    } catch (e) {
-      console.warn('[useActiveOrders] subscribe failed', e);
-    }
-    return () => unsub();
+    const sub = api.subscribeOrders(setOrders, setSyncError);
+    subRef.current = sub;
+    return () => {
+      sub.unsubscribe();
+      subRef.current = null;
+    };
   }, [enabled]);
 
-  return [orders, setOrders];
+  const refreshOrders = useCallback(() => {
+    if (subRef.current && subRef.current.refresh) {
+      subRef.current.refresh();
+    }
+  }, []);
+
+  return { orders, setOrders, syncError, refreshOrders };
 }
 
 export function useCart() {

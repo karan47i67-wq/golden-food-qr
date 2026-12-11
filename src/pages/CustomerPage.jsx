@@ -66,23 +66,6 @@ function cooldownLeft() {
   }
 }
 
-function openUpiLink(upiId, amount) {
-  const id = upiId || RESTAURANT.defaultUpi;
-  const link =
-    'upi://pay?pa=' +
-    encodeURIComponent(id) +
-    '&pn=' +
-    encodeURIComponent('Golden Food') +
-    '&am=' +
-    encodeURIComponent(String(amount)) +
-    '&cu=INR';
-  try {
-    window.location.href = link;
-  } catch (e) {
-    console.warn('[upi] could not open link', e);
-  }
-}
-
 export default function CustomerPage() {
   const { items } = useMenu();
   const { settings } = useSettings();
@@ -130,7 +113,6 @@ export default function CustomerPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // keep the active pill in view when the category changes
   useEffect(() => {
     const el = pillsRef.current?.querySelector('.pill.active');
     if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
@@ -194,17 +176,12 @@ export default function CustomerPage() {
 
   const handleSubmit = async (payload) => {
     setSubmitError('');
-    // Open the UPI app inside the user gesture (before any await) so mobile
-    // browsers don't block the deep link.
-    if (payload.payment_mode === 'UPI') {
-      openUpiLink(upiId, total);
-    }
     try {
       const order = await api.createOrder({ ...payload, items: cart, total });
       try {
         localStorage.setItem(LAST_ORDER_KEY, String(Date.now()));
       } catch {
-        /* ignore */
+        // ignore
       }
       setCool(LIMITS.cooldownMs);
       clear();
@@ -213,21 +190,16 @@ export default function CustomerPage() {
       return true;
     } catch (e) {
       console.error('[order] failed', e);
-      setSubmitError('Could not place order. Please try again or call ' + RESTAURANT.phoneDisplay + '.');
+      setSubmitError(e?.message || 'Could not place order. Please try again or call ' + RESTAURANT.phoneDisplay + '.');
       return false;
     }
   };
-
   if (placedOrder) {
     return (
       <div className="page customer-page">
-        {placedOrder.payment_mode === "UPI" && !placedOrder.payment_verified && (
-          <div style={{ margin: "12px 16px 0", padding: "12px 14px", borderRadius: "12px", background: "#3b2e12", border: "1px solid #F5C542", color: "#F5C542", textAlign: "center", fontWeight: 700, fontSize: "14px" }}>
-            ⏳ Waiting for UPI Payment Verification — Please complete payment on your UPI app or show receipt at the counter. Order will prepare once verified.
-          </div>
-        )}
         <Confirmation
           order={placedOrder}
+          upiId={upiId}
           onNewOrder={() => {
             setPlacedOrder(null);
             if (cooldownLeft() > 0) setToast('You can place another order in a moment.');

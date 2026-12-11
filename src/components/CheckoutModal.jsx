@@ -5,7 +5,13 @@ const NAME_KEY = 'gf_name';
 const PHONE_KEY = 'gf_phone';
 
 export default function CheckoutModal({ open, onClose, cart, total, count, onSubmit, serverError }) {
-  const [phone, setPhone] = useState(() => { try { return localStorage.getItem(PHONE_KEY) || ''; } catch { return ''; } });
+  const [phone, setPhone] = useState(() => {
+    try {
+      return localStorage.getItem(PHONE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(NAME_KEY) || '';
@@ -14,7 +20,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
     }
   });
   const [orderType, setOrderType] = useState('EAT_HERE');
-  const [submitting, setSubmitting] = useState(null); // 'COUNTER' | 'UPI' | null
+  const [submitting, setSubmitting] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -29,9 +35,9 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
       localStorage.setItem(NAME_KEY, name);
       localStorage.setItem(PHONE_KEY, phone);
     } catch {
-      /* ignore */
+      // ignore
     }
-  }, [name]);
+  }, [name, phone]);
 
   useEffect(() => {
     if (serverError) setError(serverError);
@@ -42,42 +48,47 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
   const overLimit = count > LIMITS.maxItems || total > LIMITS.maxTotal;
 
   const submit = async (mode) => {
-    if (submitting) return; // hard block double-taps
+    if (submitting) return;
     const trimmed = name.trim();
-    const cleanPhone = phone.replace(/\D/g, "");
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (!trimmed || trimmed.length < 2) {
+      setError('Please enter your name (at least 2 letters).');
+      return;
+    }
     if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
-      setError("Please enter a valid 10-digit mobile number.");
-      return;
-    }
-    const lastTs = Number(localStorage.getItem("gf_last_order_ts") || 0);
-    if (Date.now() - lastTs < 10000) {
-      setError("Please wait 10 seconds before placing another order.");
-      return;
-    }
-    if (!trimmed) {
-      setError('Please enter your name to continue.');
+      setError('Please enter a valid 10-digit mobile number.');
       return;
     }
     if (overLimit) {
       setError(
-        `Order limit is ${LIMITS.maxItems} items or ${rupee(LIMITS.maxTotal)}. For bulk/party orders, please visit counter or call ${RESTAURANT.phoneDisplay}.`
+        `Order limit is ${LIMITS.maxItems} items or ${rupee(LIMITS.maxTotal)}. For bulk/party orders, visit counter or call ${RESTAURANT.phoneDisplay}.`
       );
       return;
     }
     setError('');
     setSubmitting(mode);
     try {
-      const ok = await onSubmit({ customer_name: `${trimmed} (${cleanPhone})`, order_type: orderType, payment_mode: mode });
-      if (ok) { localStorage.setItem("gf_last_order_ts", String(Date.now())); setPhone(""); } else { setSubmitting(null); }
+      const ok = await onSubmit({
+        customer_name: `${trimmed} (${cleanPhone})`,
+        order_type: orderType,
+        payment_mode: mode,
+      });
+      if (!ok) setSubmitting(null);
     } catch (e) {
       console.error(e);
       setSubmitting(null);
-      setError('Could not place order. Please try again or call ' + RESTAURANT.phoneDisplay + '.');
+      setError(e?.message || 'Could not place order. Please try again or call ' + RESTAURANT.phoneDisplay + '.');
     }
   };
 
   return (
-    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Confirm your order" onClick={onClose}>
+    <div
+      className="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm your order"
+      onClick={() => !submitting && onClose()}
+    >
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true" />
 
@@ -90,7 +101,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
 
         <div className="sheet-body">
           <label className="field">
-            <span className="field-label">Your Name</span>
+            <span className="field-label">Your Name *</span>
             <input
               className="text-input"
               type="text"
@@ -103,19 +114,20 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
               disabled={!!submitting}
             />
           </label>
-        <label className="field">
-          <span className="field-label">Mobile Number (10 Digits) *</span>
-          <input
-            className="text-input"
-            type="tel"
-            inputMode="numeric"
-            maxLength={10}
-            placeholder="e.g. 9876543210"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-            disabled={!!submitting}
-          />
-        </label>
+
+          <label className="field">
+            <span className="field-label">Mobile Number (10 Digits) *</span>
+            <input
+              className="text-input"
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              placeholder="e.g. 9876543210"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              disabled={!!submitting}
+            />
+          </label>
 
           <div className="field">
             <span className="field-label">Order Type</span>
@@ -185,12 +197,17 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
             )}
           </button>
 
-          <button type="button" className="btn btn-upi" onClick={() => submit('UPI')} disabled={!!submitting || overLimit}>
+          <button
+            type="button"
+            className="btn btn-upi"
+            onClick={() => submit('UPI')}
+            disabled={!!submitting || overLimit}
+          >
             {submitting === 'UPI' ? (
               <span className="spinner" aria-hidden="true" />
             ) : (
               <>
-                📲 Pay Now via UPI App <span className="btn-sub">{rupee(total)}</span>
+                📲 Place Order &amp; Pay UPI <span className="btn-sub">{rupee(total)}</span>
               </>
             )}
           </button>

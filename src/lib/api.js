@@ -1,38 +1,42 @@
-// Unified data API.
-//
-// If Supabase is configured it is used for everything (real-time, multi-device).
-// Every call is wrapped: if Supabase is unreachable or errors, we transparently
-// fall back to the offline localStorage backend so the UI never breaks.
-
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import * as local from './local.js';
-import { buildSeedMenu } from './menu.js';
 
 export const backendMode = isSupabaseConfigured ? 'supabase' : 'local';
 export const isOnline = isSupabaseConfigured;
 
-function todayISO() {
-  const d = new Date();
-  return (
-    d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
-  );
+const PIN_KEY = 'gf_staff_pin';
+
+export function getStoredPin() {
+  try {
+    return sessionStorage.getItem(PIN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredPin(pin) {
+  try {
+    if (pin) sessionStorage.setItem(PIN_KEY, String(pin).trim());
+    else sessionStorage.removeItem(PIN_KEY);
+  } catch {}
 }
 
 function warn(label, err) {
-  // Never throw to the UI; log for the developer only.
-  console.warn('[api] ' + label + ' -> offline fallback', err && (err.message || err));
+  console.warn('[api] ' + label, err && (err.message || err));
 }
 
-/* ------------------------------ settings ------------------------------ */
 export function getSettingsCached() {
-  return local.getSettings();
+  const cached = local.getSettings();
+  return {
+    shop_open: cached.shop_open !== false,
+    upi_id: String(cached.upi_id || local.DEFAULT_SETTINGS.upi_id),
+  };
 }
 
 function normalizeSettings(row) {
   if (!row) return null;
   return {
     shop_open: row.shop_open !== false,
-    staff_pin: String(row.staff_pin || local.DEFAULT_SETTINGS.staff_pin),
     upi_id: String(row.upi_id || local.DEFAULT_SETTINGS.upi_id),
   };
 }
@@ -40,49 +44,75 @@ function normalizeSettings(row) {
 export async function getSettings() {
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data, error } = await supabase.from('store_settings').select('*').eq('id', 1).maybeSingle();
+      const { data, error } = await supabase
+        .from('public_store_settings')
+        .select('id, shop_open, upi_id')
+        .eq('id', 1)
+        .maybeSingle();
       if (error) throw error;
-      if (data) return normalizeSettings(data);
+      if (data) {
+        const norm = normalizeSettings(data);
+        local.updateSettings(norm);
+        return norm;
+      }
     } catch (e) {
       warn('getSettings', e);
     }
   }
-  return local.getSettings();
+  return getSettingsCached();
+}
+
+export async function verifyStaffPin(pin) {
+  const clean = String(pin || '').trim();
+  if (!clean) return false;
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('check_staff_pin', { p_pin: clean });
+    if (error) {
+      warn('verifyStaffPin', error);
+      throw new Error('Could not verify PIN. Check internet connection.');
+    }
+    if (data === true) {
+      setStoredPin(clean);
+      return true;
+    }
+    return false;
+  }
+  const ok = clean === String(local.getSettings().staff_pin);
+  if (ok) setStoredPin(clean);
+  return ok;
 }
 
 export async function updateSettings(patch) {
-  const merged = { ...local.getSettings(), ...patch };
   if (isSupabaseConfigured && supabase) {
-    try {
-      const { error } = await supabase
-        .from('store_settings')
-        .upsert({ id: 1, shop_open: merged.shop_open, staff_pin: merged.staff_pin, upi_id: merged.upi_id });
-      if (error) throw error;
-    } catch (e) {
-      warn('updateSettings', e);
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_update_settings', {
+      p_pin: pin,
+      p_shop_open: typeof patch.shop_open === 'boolean' ? patch.shop_open : null,
+      p_upi_id: patch.upi_id !== undefined ? String(patch.upi_id) : null,
+      p_new_pin: patch.staff_pin !== undefined ? String(patch.staff_pin) : null,
+    });
+    if (error) {
+      warn('updateSettings', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid Staff PIN. Lock and unlock again.' : 'Failed to update settings.');
     }
+    if (patch.staff_pin) setStoredPin(patch.staff_pin);
+    const publicPatch = {};
+    if (typeof patch.shop_open === 'boolean') publicPatch.shop_open = patch.shop_open;
+    if (patch.upi_id !== undefined) publicPatch.upi_id = patch.upi_id;
+    return local.updateSettings(publicPatch);
   }
   return local.updateSettings(patch);
 }
 
-/* -------------------------------- menu -------------------------------- */
 export async function getMenu() {
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data, error } = await supabase.from('menu_items').select('*').order('sort_order', { ascending: true });
-      if (error) throw error;
-      if (Array.isArray(data) && data.length) return data;
-
-      // First run against an empty table: auto-seed the full menu.
-      const seed = buildSeedMenu();
-      const { error: seedErr } = await supabase.from('menu_items').upsert(seed);
-      if (seedErr) throw seedErr;
-      const { data: seeded, error: reErr } = await supabase
+      const { data, error } = await supabase
         .from('menu_items')
         .select('*')
         .order('sort_order', { ascending: true });
-      if (reErr) throw reErr;
-      if (Array.isArray(seeded) && seeded.length) return seeded;
+      if (error) throw error;
+      if (Array.isArray(data) && data.length) return data;
     } catch (e) {
       warn('getMenu', e);
     }
@@ -93,61 +123,66 @@ export async function getMenu() {
 export async function upsertMenuItem(item) {
   const row = {
     id: item.id,
-    name: item.name,
-    price: Number(item.price) || 0,
+    name: String(item.name || '').trim(),
+    price: Math.max(0, Number(item.price) || 0),
     category: item.category,
     is_available: item.is_available !== false,
     sort_order: Number.isFinite(item.sort_order) ? item.sort_order : 9999,
   };
   if (isSupabaseConfigured && supabase) {
-    try {
-      const { error } = await supabase.from('menu_items').upsert(row);
-      if (error) throw error;
-      return row;
-    } catch (e) {
-      warn('upsertMenuItem', e);
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_upsert_menu_item', {
+      p_pin: pin,
+      p_id: row.id,
+      p_name: row.name,
+      p_price: row.price,
+      p_category: row.category,
+      p_is_available: row.is_available,
+      p_sort_order: row.sort_order,
+    });
+    if (error) {
+      warn('upsertMenuItem', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Session expired. Lock & unlock Staff Panel.' : 'Failed to save menu item.');
     }
+    return row;
   }
   return local.upsertMenuItem(row);
 }
-
-export async function deleteMenuItem(id) {
-  if (isSupabaseConfigured && supabase) {
-    try {
-      const { error } = await supabase.from('menu_items').delete().eq('id', id);
-      if (error) throw error;
-      return;
-    } catch (e) {
-      warn('deleteMenuItem', e);
-    }
-  }
-  local.deleteMenuItem(id);
-}
-
-/* ------------------------------- orders ------------------------------- */
 export async function createOrder(payload) {
-  const row = {
+  const cleanItems = (payload.items || []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    price: Number(c.price) || 0,
+    qty: Number(c.qty) || 1,
+  }));
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('create_order_secure', {
+      p_customer_name: payload.customer_name,
+      p_order_type: payload.order_type,
+      p_payment_mode: payload.payment_mode,
+      p_items: cleanItems,
+    });
+    if (error) {
+      warn('createOrder', error);
+      if (error.message?.includes('SHOP_CLOSED')) throw new Error('Shop is currently closed. Ordering is disabled.');
+      if (error.message?.includes('ITEM_UNAVAILABLE')) throw new Error('One or more items just went out of stock. Please refresh menu.');
+      if (error.message?.includes('ORDER_LIMIT_EXCEEDED')) throw new Error('Order limit exceeded (max 20 items or ₹2,500).');
+      throw new Error('Network error while sending order to kitchen. Check internet and try again.');
+    }
+    if (!data) throw new Error('Order could not be confirmed by server.');
+    return data;
+  }
+
+  return local.createOrder({
     customer_name: payload.customer_name,
-    order_type: payload.order_type, // 'EAT_HERE' | 'PACK'
-    payment_mode: payload.payment_mode, // 'COUNTER' | 'UPI'
-    items: payload.items,
+    order_type: payload.order_type,
+    payment_mode: payload.payment_mode,
+    payment_verified: payload.payment_mode === 'COUNTER',
+    items: cleanItems,
     total: Number(payload.total) || 0,
     status: 'PREPARING',
-  };
-  if (isSupabaseConfigured && supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('orders')
-        .insert({ ...row, order_date: todayISO() })
-        .select()
-        .single();
-      if (error) throw error;
-      if (data) return data;
-    } catch (e) {
-      warn('createOrder', e);
-    }
-  }
-  return local.createOrder(row);
+  });
 }
 
 function isActive(o) {
@@ -156,61 +191,84 @@ function isActive(o) {
 
 export async function getActiveOrders() {
   if (isSupabaseConfigured && supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .in('status', ['PREPARING', 'READY'])
-        .order('token_number', { ascending: true });
-      if (error) throw error;
-      if (Array.isArray(data)) return data.sort((a, b) => (a.token_number || 0) - (b.token_number || 0));
-    } catch (e) {
-      warn('getActiveOrders', e);
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*')
+      .in('status', ['PREPARING', 'READY'])
+      .order('token_number', { ascending: true });
+    if (error) {
+      warn('getActiveOrders', error);
+      throw error;
     }
+    return Array.isArray(data) ? data.sort((a, b) => (a.token_number || 0) - (b.token_number || 0)) : [];
   }
   return local.getActiveOrders().sort((a, b) => (a.token_number || 0) - (b.token_number || 0));
 }
 
 export async function getOrder(id) {
   if (isSupabaseConfigured && supabase) {
-    try {
-      const { data, error } = await supabase.from('orders').select('*').eq('id', id).maybeSingle();
-      if (error) throw error;
-      if (data) return data;
-    } catch (e) {
-      warn('getOrder', e);
+    const { data, error } = await supabase.from('orders').select('*').eq('id', id).maybeSingle();
+    if (error) {
+      warn('getOrder', error);
+      throw error;
     }
+    return data || null;
   }
   return local.getOrder(id);
 }
 
 export async function updateOrderStatus(id, status) {
   if (isSupabaseConfigured && supabase) {
-    try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ status, updated_at: new Date().toISOString() })
-        .eq('id', id);
-      if (error) throw error;
-      return;
-    } catch (e) {
-      warn('updateOrderStatus', e);
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_update_order_status', {
+      p_pin: pin,
+      p_order_id: id,
+      p_status: status,
+    });
+    if (error) {
+      warn('updateOrderStatus', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid PIN session. Re-login.' : 'Failed to update order status.');
     }
+    return true;
   }
   local.updateOrderStatus(id, status);
+  return true;
 }
 
-/* ---------------------------- subscriptions ---------------------------- */
-// Realtime push + a silent 5s polling fallback so orders are never missed.
-export function subscribeOrders(onChange) {
+export async function verifyOrderPayment(id) {
+  if (isSupabaseConfigured && supabase) {
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_verify_payment', {
+      p_pin: pin,
+      p_order_id: id,
+    });
+    if (error) {
+      warn('verifyOrderPayment', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid PIN session. Re-login.' : 'Failed to verify payment.');
+    }
+    return true;
+  }
+  const orders = local.listOrders();
+  const idx = orders.findIndex((o) => o.id === id);
+  if (idx >= 0) {
+    orders[idx].payment_verified = true;
+    localStorage.setItem('gf_orders_v1', JSON.stringify(orders));
+  }
+  return true;
+}
+
+export function subscribeOrders(onChange, onError) {
   let stopped = false;
   const emit = async () => {
     if (stopped) return;
     try {
       const orders = await getActiveOrders();
-      if (!stopped) onChange(orders.filter(isActive));
+      if (!stopped) {
+        onChange(orders.filter(isActive));
+        if (onError) onError(null);
+      }
     } catch {
-      /* ignore */
+      if (!stopped && onError) onError('Connection lost — retrying...');
     }
   };
 
@@ -220,15 +278,11 @@ export function subscribeOrders(onChange) {
   if (isSupabaseConfigured && supabase) {
     try {
       const ch = supabase
-        .channel('gf-orders')
+        .channel('gf-orders-live')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => emit())
         .subscribe();
       unsub = () => {
-        try {
-          supabase.removeChannel(ch);
-        } catch {
-          /* ignore */
-        }
+        try { supabase.removeChannel(ch); } catch {}
       };
     } catch (e) {
       warn('subscribeOrders', e);
@@ -237,12 +291,15 @@ export function subscribeOrders(onChange) {
     unsub = local.subscribeOrders(() => emit());
   }
 
-  const iv = setInterval(emit, 5000);
+  const iv = setInterval(emit, 4000);
 
-  return () => {
-    stopped = true;
-    clearInterval(iv);
-    unsub();
+  return {
+    unsubscribe: () => {
+      stopped = true;
+      clearInterval(iv);
+      unsub();
+    },
+    refresh: emit,
   };
 }
 
@@ -253,24 +310,18 @@ export function subscribeSettings(onChange) {
     try {
       const s = await getSettings();
       if (!stopped) onChange(s);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   };
 
   let unsub = () => {};
   if (isSupabaseConfigured && supabase) {
     try {
       const ch = supabase
-        .channel('gf-settings')
+        .channel('gf-settings-live')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, () => emit())
         .subscribe();
       unsub = () => {
-        try {
-          supabase.removeChannel(ch);
-        } catch {
-          /* ignore */
-        }
+        try { supabase.removeChannel(ch); } catch {}
       };
     } catch (e) {
       warn('subscribeSettings', e);
@@ -279,29 +330,11 @@ export function subscribeSettings(onChange) {
     unsub = local.subscribeSettings(() => emit());
   }
 
-  const iv = setInterval(emit, 15000);
+  const iv = setInterval(emit, 12000);
 
   return () => {
     stopped = true;
     clearInterval(iv);
     unsub();
   };
-}
-
-
-function getStoredPin() {
-  try { return sessionStorage.getItem("gf_staff_pin") || localStorage.getItem("gf_staff_pin") || ""; } catch { return ""; }
-}
-
-export async function verifyOrderPayment(id) {
-  if (isSupabaseConfigured && supabase) {
-    const pin = getStoredPin();
-    if (pin) {
-      const { error } = await supabase.rpc("staff_verify_payment", { p_pin: pin, p_order_id: id });
-      if (!error) return true;
-    }
-    const { error } = await supabase.from("orders").update({ payment_verified: true, status: "PREPARING" }).eq("id", id);
-    if (error) warn("verifyOrderPayment", error);
-  }
-  return true;
 }
