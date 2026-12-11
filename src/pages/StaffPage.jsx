@@ -1,4 +1,3 @@
-import { verifyOrderPayment } from "../lib/api.js";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRPoster from '../components/QRPoster.jsx';
 import * as api from '../lib/api.js';
@@ -8,7 +7,6 @@ import { RESTAURANT, rupee, slugify } from '../lib/format.js';
 
 const AUTH_KEY = 'gf_staff_auth';
 
-/* ------------------------------ sound ------------------------------ */
 function useBell() {
   const ctxRef = useRef(null);
 
@@ -25,9 +23,7 @@ function useBell() {
     if (!ctx) return;
     try {
       if (ctx.state === 'suspended') await ctx.resume();
-    } catch {
-      /* ignore */
-    }
+    } catch {}
     const now = ctx.currentTime;
     [880, 1320].forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -47,27 +43,35 @@ function useBell() {
   return ring;
 }
 
-/* ------------------------------ PIN gate ------------------------------ */
-function PinGate({ onUnlock, expectedPin, showHint }) {
+function PinGate({ onUnlock, showHint }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
+  const [checking, setChecking] = useState(false);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (pin === String(expectedPin)) {
-      onUnlock();
-    } else {
-      setErr('Incorrect PIN. Try again.');
-      setPin('');
+    if (checking) return;
+    setChecking(true);
+    setErr('');
+    try {
+      const ok = await api.verifyStaffPin(pin);
+      if (ok) {
+        onUnlock();
+      } else {
+        setErr('Incorrect PIN. Try again.');
+        setPin('');
+      }
+    } catch (error) {
+      setErr(error?.message || 'Connection error. Try again.');
+    } finally {
+      setChecking(false);
     }
   };
 
   return (
     <div className="gate">
       <form className="gate-card" onSubmit={submit}>
-        <div className="gate-emoji" aria-hidden="true">
-          🔐
-        </div>
+        <div className="gate-emoji" aria-hidden="true">🔐</div>
         <h2>Staff Panel</h2>
         <p className="gate-sub">{RESTAURANT.name}</p>
         <input
@@ -82,11 +86,12 @@ function PinGate({ onUnlock, expectedPin, showHint }) {
             setPin(e.target.value);
             setErr('');
           }}
+          disabled={checking}
           autoFocus
         />
         {err && <p className="error-note">{err}</p>}
-        <button type="submit" className="btn btn-gold w-full">
-          Unlock
+        <button type="submit" className="btn btn-gold w-full" disabled={checking}>
+          {checking ? 'Checking...' : 'Unlock'}
         </button>
         {showHint && <p className="gate-hint">Default PIN: 5911 (change it in Settings)</p>}
       </form>
@@ -94,7 +99,6 @@ function PinGate({ onUnlock, expectedPin, showHint }) {
   );
 }
 
-/* --------------------------- live order card --------------------------- */
 function timeAgo(iso) {
   const t = new Date(iso).getTime();
   if (!Number.isFinite(t)) return '';
@@ -103,10 +107,13 @@ function timeAgo(iso) {
   const m = Math.floor(s / 60);
   return m + ' min ago';
 }
-
-function OrderCard({ order, isNew, onReady, onComplete }) {
+function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi }) {
   const isReady = order.status === 'READY';
   const isUpi = order.payment_mode === 'UPI';
+  const [busy, setBusy] = useState(false);
+
+  const phoneMatch = (order.customer_name || '').match(/(\d{10})/);
+
   return (
     <div className={`order-card ${isNew ? 'is-new' : ''} ${isReady ? 'is-ready' : ''}`}>
       {isNew && <span className="oc-new-flag">NEW</span>}
@@ -127,9 +134,7 @@ function OrderCard({ order, isNew, onReady, onComplete }) {
       <ul className="oc-items">
         {(order.items || []).map((c) => (
           <li key={c.id}>
-            <span>
-              {c.qty} × {c.name}
-            </span>
+            <span>{c.qty} × {c.name}</span>
             <span>{rupee(c.qty * c.price)}</span>
           </li>
         ))}
@@ -140,53 +145,92 @@ function OrderCard({ order, isNew, onReady, onComplete }) {
         <strong>{rupee(order.total)}</strong>
       </div>
 
-      {(() => {
-        const m = (order.customer_name || "").match(/(\d{10})/);
-        return m ? (
-          <a href={`tel:${m[1]}`} className="btn" style={{display:"block",textAlign:"center",marginBottom:"8px",background:"#222",color:"#F5C542",border:"1px solid #F5C542",textDecoration:"none"}}>
-            📞 Call {m[1]}
-          </a>
-        ) : null;
-      })()}
+      {phoneMatch && (
+        <a
+          href={`tel:${phoneMatch[1]}`}
+          className="btn"
+          style={{
+            display: 'block',
+            textAlign: 'center',
+            marginBottom: '8px',
+            background: '#222',
+            color: '#F5C542',
+            border: '1px solid #F5C542',
+            textDecoration: 'none',
+          }}
+        >
+          📞 Call {phoneMatch[1]}
+        </a>
+      )}
+
       {isUpi && (
-          <div style={{ marginBottom: "8px" }}>
-            {order.payment_verified ? (
-              <div style={{ padding: "6px 10px", borderRadius: "8px", background: "#123b22", color: "#4ade80", border: "1px solid #4ade80", fontWeight: 700, textAlign: "center", fontSize: "13px" }}>
-                ✓ UPI Payment Verified
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn"
-                style={{ width: "100%", background: "#3b2e12", color: "#F5C542", border: "1px solid #F5C542", fontWeight: 700 }}
-                onClick={async () => {
-                  if (window.confirm("Confirm payment received on Soundbox / UPI App?")) {
-                    await verifyOrderPayment(order.id);
-                    if (typeof refresh === "function") refresh();
+        <div style={{ marginBottom: '8px' }}>
+          {order.payment_verified ? (
+            <div
+              style={{
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: '#123b22',
+                color: '#4ade80',
+                border: '1px solid #4ade80',
+                fontWeight: 700,
+                textAlign: 'center',
+                fontSize: '13px',
+              }}
+            >
+              ✓ UPI Payment Verified
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              style={{
+                width: '100%',
+                background: '#3b2e12',
+                color: '#F5C542',
+                border: '1px solid #F5C542',
+                fontWeight: 700,
+              }}
+              onClick={async () => {
+                if (window.confirm('Confirm payment received on Soundbox / UPI App?')) {
+                  setBusy(true);
+                  try {
+                    await onVerifyUpi(order.id);
+                  } finally {
+                    setBusy(false);
                   }
-                }}
-              >
-                ₹ Verify UPI Payment Received
-              </button>
-            )}
-          </div>
-        )}
-        <div className="oc-actions">
-        <button type="button" className="btn btn-ready" onClick={onReady} disabled={isReady}>
+                }
+              }}
+            >
+              {busy ? 'Verifying...' : '₹ Verify UPI Payment Received'}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="oc-actions">
+        <button type="button" className="btn btn-ready" onClick={onReady} disabled={isReady || busy}>
           {isReady ? '✓ Ready' : '✓ Mark Ready'}
         </button>
-        <button type="button" className="btn btn-complete" onClick={onComplete}>
+        <button type="button" className="btn btn-complete" onClick={onComplete} disabled={busy}>
           Complete
         </button>
-        <button type="button" className="btn" style={{background:"#3b1212",color:"#ff6b6b",border:"1px solid #ff6b6b"}} onClick={() => { if(window.confirm("Reject & remove this fake/cancelled order?")) onComplete(); }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          style={{ background: '#3b1212', color: '#ff6b6b', border: '1px solid #ff6b6b' }}
+          onClick={() => {
+            if (window.confirm('Reject & cancel this order?')) onReject();
+          }}
+        >
           ✕ Reject
         </button>
       </div>
     </div>
   );
 }
-
-/* --------------------------- menu manager row --------------------------- */
 function MenuRow({ item, onSavePrice, onToggleStock }) {
   const [price, setPrice] = useState(String(item.price));
 
@@ -228,11 +272,10 @@ function MenuRow({ item, onSavePrice, onToggleStock }) {
   );
 }
 
-/* ------------------------------ main panel ------------------------------ */
 export default function StaffPage() {
   const [authed, setAuthed] = useState(() => {
     try {
-      return sessionStorage.getItem(AUTH_KEY) === '1';
+      return sessionStorage.getItem(AUTH_KEY) === '1' && Boolean(api.getStoredPin());
     } catch {
       return false;
     }
@@ -245,17 +288,15 @@ export default function StaffPage() {
 
   const { settings, setSettings } = useSettings();
   const { items, setItems } = useMenu();
-  const [orders, setOrders] = useActiveOrders(authed);
+  const { orders, setOrders, syncError, refreshOrders } = useActiveOrders(authed);
 
   const ring = useBell();
   const seenIds = useRef(new Set());
   const primed = useRef(false);
 
-  const staffPin = settings?.staff_pin || '5911';
   const shopOpen = settings?.shop_open !== false;
   const upiId = settings?.upi_id || RESTAURANT.defaultUpi;
 
-  /* ---- screen wake lock (keeps the counter device awake) ---- */
   useEffect(() => {
     if (!authed || !('wakeLock' in navigator)) {
       setWakeState('off');
@@ -269,8 +310,7 @@ export default function StaffPage() {
         sentinel = await navigator.wakeLock.request('screen');
         if (!cancelled) setWakeState('on');
         sentinel.addEventListener('release', () => setWakeState('off'));
-      } catch (e) {
-        console.warn('[wakeLock]', e?.message || e);
+      } catch {
         setWakeState('off');
       }
     };
@@ -286,13 +326,10 @@ export default function StaffPage() {
       document.removeEventListener('visibilitychange', onVisible);
       try {
         sentinel && sentinel.release();
-      } catch {
-        /* ignore */
-      }
+      } catch {}
     };
   }, [authed]);
 
-  /* ---- new-order detection + bell ---- */
   useEffect(() => {
     if (!authed) return;
     const ids = orders.map((o) => o.id);
@@ -312,25 +349,22 @@ export default function StaffPage() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const t = setTimeout(() => setToast(''), 3000);
+    const t = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(t);
   }, [toast]);
 
   const unlock = () => {
     try {
       sessionStorage.setItem(AUTH_KEY, '1');
-    } catch {
-      /* ignore */
-    }
+    } catch {}
     setAuthed(true);
   };
 
   const lock = () => {
     try {
       sessionStorage.removeItem(AUTH_KEY);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
+    api.setStoredPin('');
     setAuthed(false);
   };
 
@@ -340,39 +374,73 @@ export default function StaffPage() {
   };
 
   if (!authed) {
-    return <PinGate onUnlock={unlock} expectedPin={staffPin} showHint={api.backendMode === 'local'} />;
+    return <PinGate onUnlock={unlock} showHint={api.backendMode === 'local'} />;
   }
 
   const markReady = async (id) => {
-    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY' } : o)));
-    await api.updateOrderStatus(id, 'READY');
+    try {
+      await api.updateOrderStatus(id, 'READY');
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY' } : o)));
+      setToast('Marked as Ready');
+    } catch (e) {
+      setToast(e?.message || 'Failed to update status');
+    }
   };
 
   const complete = async (id) => {
-    setOrders((prev) => prev.filter((o) => o.id !== id));
-    await api.updateOrderStatus(id, 'COMPLETED');
+    try {
+      await api.updateOrderStatus(id, 'COMPLETED');
+      setOrders((prev) => prev.filter((o) => o.id !== id));
+      setToast('Order Completed');
+    } catch (e) {
+      setToast(e?.message || 'Failed to complete order');
+    }
+  };
+
+  const reject = async (id) => {
+    try {
+      await api.updateOrderStatus(id, 'CANCELLED');
+      setOrders((prev) => prev.filter((o) => o.id !== id));
+      setToast('Order Cancelled');
+    } catch (e) {
+      setToast(e?.message || 'Failed to cancel order');
+    }
+  };
+
+  const verifyUpi = async (id) => {
+    try {
+      await api.verifyOrderPayment(id);
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, payment_verified: true } : o)));
+      refreshOrders();
+      setToast('UPI Payment Verified');
+    } catch (e) {
+      setToast(e?.message || 'Failed to verify payment');
+    }
   };
 
   const toggleShop = async () => {
     const next = !shopOpen;
-    setSettings((s) => ({ ...s, shop_open: next }));
-    await api.updateSettings({ shop_open: next });
-    setToast(next ? 'Shop is now OPEN — ordering enabled' : 'Shop is now CLOSED — ordering disabled');
-  };
-
-  return (
+    try {
+      await api.updateSettings({ shop_open: next });
+      setSettings((s) => ({ ...s, shop_open: next }));
+      setToast(next ? 'Shop is now OPEN — ordering enabled' : 'Shop is now CLOSED — ordering disabled');
+    } catch (e) {
+      setToast(e?.message || 'Failed to change shop status');
+    }
+  };  return (
     <div className="page staff-page">
       <header className="staff-header">
         <div className="sh-left">
-          <div className="brand-logo small" aria-hidden="true">
-            🍽️
-          </div>
+          <div className="brand-logo small" aria-hidden="true">🍽️</div>
           <div>
             <h1 className="sh-title">Staff Panel</h1>
             <p className="sh-sub">{RESTAURANT.name}</p>
           </div>
         </div>
         <div className="sh-right">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={refreshOrders} title="Refresh orders">
+            🔄 Refresh
+          </button>
           {!soundOn ? (
             <button type="button" className="btn btn-gold btn-sm" onClick={enableSound}>
               🔔 Enable Sound
@@ -391,10 +459,11 @@ export default function StaffPage() {
 
       {api.backendMode === 'local' && (
         <div className="mode-banner">
-          Offline mode — orders are saved on this device only. Add Supabase keys in <code>.env</code> for live multi-device
-          sync.
+          Offline mode — orders are saved on this device only. Add Supabase keys in Vercel for live multi-device sync.
         </div>
       )}
+
+      {syncError && <div className="mode-banner">{syncError}</div>}
 
       <nav className="staff-tabs">
         <button type="button" className={`staff-tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
@@ -412,9 +481,7 @@ export default function StaffPage() {
         <main className="orders-wrap">
           {orders.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-emoji" aria-hidden="true">
-                🧾
-              </div>
+              <div className="empty-emoji" aria-hidden="true">🧾</div>
               <p>No active orders yet.</p>
               <span className="muted">New orders will pop up here instantly with a bell sound.</span>
             </div>
@@ -427,6 +494,8 @@ export default function StaffPage() {
                   isNew={flash.includes(o.id)}
                   onReady={() => markReady(o.id)}
                   onComplete={() => complete(o.id)}
+                  onReject={() => reject(o.id)}
+                  onVerifyUpi={verifyUpi}
                 />
               ))}
             </div>
@@ -436,7 +505,6 @@ export default function StaffPage() {
 
       {tab === 'manage' && (
         <MenuManager
-          settings={settings}
           setSettings={setSettings}
           items={items}
           setItems={setItems}
@@ -453,20 +521,17 @@ export default function StaffPage() {
     </div>
   );
 }
-
-/* --------------------------- menu manager tab --------------------------- */
-function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
+function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
   const [q, setQ] = useState('');
   const [newName, setNewName] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newCat, setNewCat] = useState(CATEGORIES[0]);
-  const [pin, setPin] = useState(settings?.staff_pin || '5911');
+  const [newPin, setNewPin] = useState('');
   const [upi, setUpi] = useState(upiId);
 
   useEffect(() => {
-    if (settings?.staff_pin) setPin(settings.staff_pin);
-    if (settings?.upi_id) setUpi(settings.upi_id);
-  }, [settings?.staff_pin, settings?.upi_id]);
+    if (upiId) setUpi(upiId);
+  }, [upiId]);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -477,14 +542,24 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
 
   const savePrice = async (item, price) => {
     const next = { ...item, price };
-    setItems((prev) => prev.map((x) => (x.id === item.id ? next : x)));
-    await api.upsertMenuItem(next);
+    try {
+      await api.upsertMenuItem(next);
+      setItems((prev) => prev.map((x) => (x.id === item.id ? next : x)));
+      setToast('Price updated');
+    } catch (e) {
+      setToast(e?.message || 'Failed to save price');
+    }
   };
 
   const toggleStock = async (item) => {
     const next = { ...item, is_available: item.is_available === false };
-    setItems((prev) => prev.map((x) => (x.id === item.id ? next : x)));
-    await api.upsertMenuItem(next);
+    try {
+      await api.upsertMenuItem(next);
+      setItems((prev) => prev.map((x) => (x.id === item.id ? next : x)));
+      setToast(next.is_available ? 'Marked In Stock' : 'Marked Out of Stock');
+    } catch (e) {
+      setToast(e?.message || 'Failed to update stock');
+    }
   };
 
   const addItem = async (e) => {
@@ -497,22 +572,38 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
     }
     const id = slugify(name);
     const item = { id, name, price, category: newCat, is_available: true, sort_order: items.length };
-    setItems((prev) => {
-      const exists = prev.some((x) => x.id === id);
-      return exists ? prev.map((x) => (x.id === id ? item : x)) : [...prev, item];
-    });
-    await api.upsertMenuItem(item);
-    setNewName('');
-    setNewPrice('');
-    setToast('Item added to the menu');
+    try {
+      await api.upsertMenuItem(item);
+      setItems((prev) => {
+        const exists = prev.some((x) => x.id === id);
+        return exists ? prev.map((x) => (x.id === id ? item : x)) : [...prev, item];
+      });
+      setNewName('');
+      setNewPrice('');
+      setToast('Item added to the menu');
+    } catch (e) {
+      setToast(e?.message || 'Failed to add item');
+    }
   };
 
   const saveSettings = async () => {
-    const cleanPin = String(pin || '').trim() || '5911';
     const cleanUpi = String(upi || '').trim() || RESTAURANT.defaultUpi;
-    setSettings((s) => ({ ...s, staff_pin: cleanPin, upi_id: cleanUpi }));
-    await api.updateSettings({ staff_pin: cleanPin, upi_id: cleanUpi });
-    setToast('Settings saved');
+    const cleanNewPin = String(newPin || '').trim();
+    if (cleanNewPin && (cleanNewPin.length < 4 || cleanNewPin.length > 8)) {
+      setToast('New PIN must be 4 to 8 digits.');
+      return;
+    }
+    try {
+      await api.updateSettings({
+        upi_id: cleanUpi,
+        ...(cleanNewPin ? { staff_pin: cleanNewPin } : {}),
+      });
+      setSettings((s) => ({ ...s, upi_id: cleanUpi }));
+      setNewPin('');
+      setToast('Settings saved securely');
+    } catch (e) {
+      setToast(e?.message || 'Failed to save settings');
+    }
   };
 
   return (
@@ -552,14 +643,10 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
           />
           <select className="text-input" value={newCat} onChange={(e) => setNewCat(e.target.value)}>
             {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
+              <option key={c} value={c}>{c}</option>
             ))}
           </select>
-          <button type="submit" className="btn btn-gold">
-            + Add Item
-          </button>
+          <button type="submit" className="btn btn-gold">+ Add Item</button>
         </form>
       </section>
 
@@ -577,7 +664,6 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
             />
           </div>
         </div>
-
         <ul className="mg-list">
           {filtered.map((it) => (
             <MenuRow key={it.id} item={it} onSavePrice={savePrice} onToggleStock={toggleStock} />
@@ -589,14 +675,15 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
       <section className="panel">
         <h3 className="panel-title">Settings</h3>
         <label className="field">
-          <span className="field-label">Staff PIN</span>
+          <span className="field-label">Change Staff PIN (leave blank to keep current)</span>
           <input
             className="text-input"
-            type="text"
+            type="password"
             inputMode="numeric"
-            value={pin}
+            placeholder="New 4–8 digit PIN"
+            value={newPin}
             maxLength={8}
-            onChange={(e) => setPin(e.target.value)}
+            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
           />
         </label>
         <label className="field">
@@ -610,3 +697,4 @@ function MenuManager({ settings, setSettings, items, setItems, shopOpen, upiId, 
     </main>
   );
 }
+
