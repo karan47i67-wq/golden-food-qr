@@ -1,3 +1,4 @@
+import { verifyOrderPayment } from "../lib/api.js";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRPoster from '../components/QRPoster.jsx';
 import * as api from '../lib/api.js';

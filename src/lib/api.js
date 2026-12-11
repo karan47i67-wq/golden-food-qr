@@ -300,7 +300,7 @@ export async function verifyOrderPayment(id) {
       const { error } = await supabase.rpc("staff_verify_payment", { p_pin: pin, p_order_id: id });
       if (!error) return true;
     }
-    const { error } = await supabase.from("orders").update({ payment_verified: true }).eq("id", id);
+    const { error } = await supabase.from("orders").update({ payment_verified: true, status: "PREPARING" }).eq("id", id);
     if (error) warn("verifyOrderPayment", error);
   }
   return true;
