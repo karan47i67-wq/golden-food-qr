@@ -9,6 +9,29 @@ const STEPS = [
   { key: 'READY', label: 'Ready to Serve!', icon: '🔔' },
 ];
 
+function activeStep(status, isUnverifiedUpi) {
+  const s = (status || '').toUpperCase();
+  if (s === 'READY' || s === 'COMPLETED') return 2;
+  if (isUnverifiedUpi) return 0;
+  return 1;
+}
+
+function buildUpiUrl(upiId, amount, token) {
+  const id = (upiId || RESTAURANT.defaultUpi).trim();
+  const note = `Golden Food Token #${token || ''}`;
+  return (
+    'upi://pay?pa=' +
+    encodeURIComponent(id) +
+    '&pn=' +
+    encodeURIComponent('Golden Food') +
+    '&am=' +
+    encodeURIComponent(String(amount)) +
+    '&tn=' +
+    encodeURIComponent(note) +
+    '&cu=INR'
+  );
+}
+
 export default function Confirmation({ order, upiId, onNewOrder }) {
   const [liveOrder, setLiveOrder] = useState(order);
   const [copied, setCopied] = useState(false);
@@ -25,7 +48,9 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
         if (!stopped && fresh) {
           setLiveOrder(fresh);
         }
-      } catch {}
+      } catch {
+        // keep last known status
+      }
     };
     tick();
     const iv = setInterval(tick, 3000);
@@ -35,31 +60,28 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
     };
   }, [order.id]);
 
-  const currentStatus = (liveOrder?.status || 'PREPARING').toUpperCase();
-  const isCancelled = currentStatus === 'CANCELLED';
-  const isUpiPending =
+  const status = (liveOrder?.status || 'PREPARING').toUpperCase();
+  const isCancelled = status === 'CANCELLED';
+  const isUnverifiedUpi =
     !isCancelled &&
     liveOrder?.payment_mode === 'UPI' &&
     !liveOrder?.payment_verified &&
-    currentStatus !== 'READY' &&
-    currentStatus !== 'COMPLETED';
+    status !== 'READY' &&
+    status !== 'COMPLETED';
 
-  let stepIndex = 1;
-  if (currentStatus === 'READY' || currentStatus === 'COMPLETED') {
-    stepIndex = 2;
-  } else if (isUpiPending) {
-    stepIndex = 0;
-  }
-
-  const progress = (stepIndex / (STEPS.length - 1)) * 100;
+  const idx = activeStep(status, isUnverifiedUpi);
+  const progress = (idx / (STEPS.length - 1)) * 100;
   const activeUpiId = (upiId || RESTAURANT.defaultUpi).trim();
+  const upiLink = buildUpiUrl(activeUpiId, liveOrder.total, liveOrder.token_number);
 
   const copyUpi = async () => {
     try {
       await navigator.clipboard.writeText(activeUpiId);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch {}
+    } catch {
+      // fallback
+    }
   };
   return (
     <div className="confirm-screen">
@@ -87,45 +109,48 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
       </div>
 
       <div className="confirm-panel">
-        {!isCancelled && currentStatus !== 'COMPLETED' && (
+        {isUnverifiedUpi && (
           <div
             style={{
               padding: '14px',
               marginBottom: '14px',
               borderRadius: '14px',
-              background: 'rgba(245, 197, 66, 0.14)',
+              background: 'rgba(245, 197, 66, 0.12)',
               border: '1.5px solid #F5C542',
               textAlign: 'center',
             }}
           >
             <div style={{ fontWeight: 800, color: '#F5C542', fontSize: '15px', marginBottom: '6px' }}>
-              {liveOrder.payment_mode === 'UPI'
-                ? `📲 Pay ${rupee(liveOrder.total)} via UPI at Counter`
-                : `💵 Pay ${rupee(liveOrder.total)} Cash at Counter`}
+              📲 Complete UPI Payment of {rupee(liveOrder.total)}
             </div>
-            <p style={{ fontSize: '13px', opacity: 0.95, marginBottom: liveOrder.payment_mode === 'UPI' ? '10px' : '0' }}>
-              Please pay at the counter and show <strong>Token #{liveOrder.token_number}</strong> so staff can confirm your order.
+            <p style={{ fontSize: '13px', opacity: 0.9, marginBottom: '10px' }}>
+              Tap below to pay via GPay / PhonePe / Paytm. Kitchen will start preparing as soon as staff verifies payment.
             </p>
-            {liveOrder.payment_mode === 'UPI' && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '13px' }}>
-                <span>Counter UPI ID: <strong>{activeUpiId}</strong></span>
-                <button
-                  type="button"
-                  onClick={copyUpi}
-                  style={{
-                    background: '#222',
-                    color: '#F5C542',
-                    border: '1px solid #F5C542',
-                    borderRadius: '6px',
-                    padding: '4px 10px',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {copied ? '✓ Copied' : 'Copy UPI'}
-                </button>
-              </div>
-            )}
+            <a
+              href={upiLink}
+              className="btn btn-gold w-full"
+              style={{ display: 'block', textDecoration: 'none', marginBottom: '8px' }}
+            >
+              💸 Open UPI App &amp; Pay {rupee(liveOrder.total)}
+            </a>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '12px' }}>
+              <span>UPI ID: <strong>{activeUpiId}</strong></span>
+              <button
+                type="button"
+                onClick={copyUpi}
+                style={{
+                  background: '#222',
+                  color: '#F5C542',
+                  border: '1px solid #F5C542',
+                  borderRadius: '6px',
+                  padding: '3px 8px',
+                  fontSize: '11px',
+                  cursor: 'pointer',
+                }}
+              >
+                {copied ? '✓ Copied' : 'Copy UPI'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -135,12 +160,12 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
             {STEPS.map((s, i) => (
               <div
                 key={s.key}
-                className={`progress-step ${i <= stepIndex ? 'done' : ''} ${
-                  i === stepIndex ? 'current' : ''
+                className={`progress-step ${i <= idx ? 'done' : ''} ${
+                  i === idx ? 'current' : ''
                 }`}
               >
                 <span className="ps-dot">
-                  {i < stepIndex ? '✓' : <span className="ps-ico">{s.icon}</span>}
+                  {i < idx ? '✓' : <span className="ps-ico">{s.icon}</span>}
                 </span>
                 <span className="ps-label">{s.label}</span>
               </div>
@@ -151,13 +176,13 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
         <p className="track-hint">
           {isCancelled
             ? '❌ This order was cancelled by the restaurant. Please contact the counter if you need help.'
-            : currentStatus === 'READY'
+            : status === 'READY'
             ? '🔔 Your order is ready — please collect it at the counter.'
-            : currentStatus === 'COMPLETED'
+            : status === 'COMPLETED'
             ? '✅ Order completed. Thank you, enjoy your meal!'
-            : isUpiPending
-            ? '⏳ Please pay at counter & ask staff to verify your UPI payment.'
-            : '🍳 Please pay at counter if not paid yet. We are preparing your order!'}
+            : isUnverifiedUpi
+            ? '⏳ Waiting for staff to verify your UPI payment on Soundbox...'
+            : '🍳 We are preparing your order fresh. Please take a seat!'}
         </p>
 
         <div className="confirm-summary">
@@ -178,9 +203,9 @@ export default function Confirmation({ order, upiId, onNewOrder }) {
             <strong>
               {liveOrder.payment_mode === 'UPI'
                 ? liveOrder.payment_verified
-                  ? '✅ UPI Paid at Counter (Verified)'
-                  : '⏳ Pay UPI at Counter (Pending)'
-                : '💵 Pay Cash at Counter'}
+                  ? '✅ UPI Paid (Verified)'
+                  : '⏳ UPI App (Pending Verification)'
+                : '💵 Pay at Counter (Cash / UPI)'}
             </strong>
           </div>
           <ul className="summary-list">
