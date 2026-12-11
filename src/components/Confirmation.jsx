@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../lib/api';
-import Confetti from './Confetti';
+import Confetti from './Confetti.jsx';
+import * as api from '../lib/api.js';
 
 const STEPS = [
   { key: 'SENT', label: 'Order Sent', icon: '✓' },
