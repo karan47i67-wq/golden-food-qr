@@ -1,0 +1,175 @@
+import React, { useEffect, useState } from 'react';
+import { LIMITS, RESTAURANT, rupee } from '../lib/format.js';
+
+const NAME_KEY = 'gf_name';
+
+export default function CheckoutModal({ open, onClose, cart, total, count, onSubmit, serverError }) {
+  const [name, setName] = useState(() => {
+    try {
+      return localStorage.getItem(NAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [orderType, setOrderType] = useState('EAT_HERE');
+  const [submitting, setSubmitting] = useState(null); // 'COUNTER' | 'UPI' | null
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setSubmitting(null);
+      setError('');
+    }
+  }, [open]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAME_KEY, name);
+    } catch {
+      /* ignore */
+    }
+  }, [name]);
+
+  useEffect(() => {
+    if (serverError) setError(serverError);
+  }, [serverError]);
+
+  if (!open) return null;
+
+  const overLimit = count > LIMITS.maxItems || total > LIMITS.maxTotal;
+
+  const submit = async (mode) => {
+    if (submitting) return; // hard block double-taps
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Please enter your name to continue.');
+      return;
+    }
+    if (overLimit) {
+      setError(
+        `Order limit is ${LIMITS.maxItems} items or ${rupee(LIMITS.maxTotal)}. For bulk/party orders, please visit counter or call ${RESTAURANT.phoneDisplay}.`
+      );
+      return;
+    }
+    setError('');
+    setSubmitting(mode);
+    try {
+      const ok = await onSubmit({ customer_name: trimmed, order_type: orderType, payment_mode: mode });
+      if (!ok) setSubmitting(null);
+    } catch (e) {
+      console.error(e);
+      setSubmitting(null);
+      setError('Could not place order. Please try again or call ' + RESTAURANT.phoneDisplay + '.');
+    }
+  };
+
+  return (
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Confirm your order" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" aria-hidden="true" />
+
+        <div className="sheet-head">
+          <h2>Confirm Order</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={!!submitting}>
+            ✕
+          </button>
+        </div>
+
+        <div className="sheet-body">
+          <label className="field">
+            <span className="field-label">Your Name</span>
+            <input
+              className="text-input"
+              type="text"
+              inputMode="text"
+              autoComplete="name"
+              placeholder="e.g. Harpreet"
+              value={name}
+              maxLength={40}
+              onChange={(e) => setName(e.target.value)}
+              disabled={!!submitting}
+            />
+          </label>
+
+          <div className="field">
+            <span className="field-label">Order Type</span>
+            <div className={`pill-toggle ${orderType === 'PACK' ? 'right' : 'left'}`}>
+              <span className="pill-knob" aria-hidden="true" />
+              <button
+                type="button"
+                className={`pill-opt ${orderType === 'EAT_HERE' ? 'active' : ''}`}
+                onClick={() => setOrderType('EAT_HERE')}
+                disabled={!!submitting}
+              >
+                🍽️ Eat Here
+              </button>
+              <button
+                type="button"
+                className={`pill-opt ${orderType === 'PACK' ? 'active' : ''}`}
+                onClick={() => setOrderType('PACK')}
+                disabled={!!submitting}
+              >
+                🥡 Pack
+              </button>
+            </div>
+          </div>
+
+          <div className="order-summary">
+            <div className="summary-head">
+              <span>
+                {count} item{count !== 1 ? 's' : ''}
+              </span>
+              <span className="summary-total">{rupee(total)}</span>
+            </div>
+            <ul className="summary-list">
+              {cart.map((c) => (
+                <li key={c.id}>
+                  <span className="sum-name">
+                    {c.qty} × {c.name}
+                  </span>
+                  <span className="sum-price">{rupee(c.qty * c.price)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {overLimit && (
+            <p className="limit-note">
+              Max {LIMITS.maxItems} items or {rupee(LIMITS.maxTotal)} per order. For bulk/party orders, please visit counter
+              or call {RESTAURANT.phoneDisplay}.
+            </p>
+          )}
+
+          {error && <p className="error-note">{error}</p>}
+        </div>
+
+        <div className="sheet-foot">
+          <button
+            type="button"
+            className="btn btn-counter"
+            onClick={() => submit('COUNTER')}
+            disabled={!!submitting || overLimit}
+          >
+            {submitting === 'COUNTER' ? (
+              <span className="spinner" aria-hidden="true" />
+            ) : (
+              <>
+                💵 Pay at Counter <span className="btn-sub">(Cash / UPI)</span>
+              </>
+            )}
+          </button>
+
+          <button type="button" className="btn btn-upi" onClick={() => submit('UPI')} disabled={!!submitting || overLimit}>
+            {submitting === 'UPI' ? (
+              <span className="spinner" aria-hidden="true" />
+            ) : (
+              <>
+                📲 Pay Now via UPI App <span className="btn-sub">{rupee(total)}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
