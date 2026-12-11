@@ -300,12 +300,7 @@ export default function StaffPage() {
   const [flash, setFlash] = useState([]);
   const [toast, setToast] = useState('');
   const [wakeState, setWakeState] = useState('off');
-  const [summary, setSummary] = useState({ totalSale: 0, upiSale: 0, counterSale: 0, totalOrders: 0, completedCount: 0 });
 
-  useEffect(() => {
-    if (!authed) return;
-    api.getTodaySummary().then(setSummary).catch(() => {});
-  }, [authed, orders]);
 
   const { settings, setSettings } = useSettings();
   const { items, setItems } = useMenu();
@@ -314,6 +309,12 @@ export default function StaffPage() {
   const ring = useBell();
   const seenIds = useRef(new Set());
   const primed = useRef(false);
+  const [summary, setSummary] = useState({ totalSale: 0, upiSale: 0, counterSale: 0, totalOrders: 0, completedCount: 0 });
+
+  useEffect(() => {
+    if (!authed) return;
+    api.getTodaySummary().then(setSummary).catch(() => {});
+  }, [authed, orders]);
 
   const shopOpen = settings?.shop_open !== false;
   const upiId = settings?.upi_id || RESTAURANT.defaultUpi;
