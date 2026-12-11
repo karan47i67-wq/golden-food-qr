@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import * as local from './local.js';
+import { buildSeedMenu } from './menu.js';
 
 export const backendMode = isSupabaseConfigured ? 'supabase' : 'local';
 export const isOnline = isSupabaseConfigured;
@@ -113,6 +114,14 @@ export async function getMenu() {
         .order('sort_order', { ascending: true });
       if (error) throw error;
       if (Array.isArray(data) && data.length) return data;
+
+      const seed = buildSeedMenu();
+      await supabase.from('menu_items').insert(seed);
+      const { data: seeded } = await supabase
+        .from('menu_items')
+        .select('*')
+        .order('sort_order', { ascending: true });
+      if (Array.isArray(seeded) && seeded.length) return seeded;
     } catch (e) {
       warn('getMenu', e);
     }
