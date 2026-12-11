@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { LIMITS, RESTAURANT, rupee } from '../lib/format.js';
 
 const NAME_KEY = 'gf_name';
+const PHONE_KEY = 'gf_phone';
 
 export default function CheckoutModal({ open, onClose, cart, total, count, onSubmit, serverError }) {
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(() => { try { return localStorage.getItem(PHONE_KEY) || ''; } catch { return ''; } });
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(NAME_KEY) || '';
@@ -26,6 +27,7 @@ export default function CheckoutModal({ open, onClose, cart, total, count, onSub
   useEffect(() => {
     try {
       localStorage.setItem(NAME_KEY, name);
+      localStorage.setItem(PHONE_KEY, phone);
     } catch {
       /* ignore */
     }

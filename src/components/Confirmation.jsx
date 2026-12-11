@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Confetti from './Confetti.jsx';
 import * as api from '../lib/api.js';
+import { RESTAURANT, rupee } from '../lib/format.js';
 
 const STEPS = [
   { key: 'SENT', label: 'Order Sent', icon: '✓' },
@@ -11,8 +12,8 @@ const STEPS = [
 function activeStep(status, isUnverifiedUpi) {
   const s = (status || '').toUpperCase();
   if (s === 'READY' || s === 'COMPLETED') return 2;
-  if (isUnverifiedUpi) return 0; // UPI payment not verified yet -> stay on Step 1 (Order Sent)
-  return 1; // PREPARING -> kitchen is the active step
+  if (isUnverifiedUpi) return 0;
+  return 1;
 }
 
 export default function Confirmation({ order, onNewOrder }) {
@@ -71,14 +72,13 @@ export default function Confirmation({ order, onNewOrder }) {
             <span className="token-hash">#</span>
             {liveOrder.token_number}
           </div>
+          <div className="eta-pill">⏱ Ready in 15–20 mins</div>
         </div>
       </div>
 
-      <div className="progress-track">
-        <div className="progress-bar">
+      <div className="confirm-panel">
+        <div className="progress-track">
           <div className="progress-fill" style={{ width: `${progress}%` }} />
-        </div>
-        <div className="progress-steps">
           {STEPS.map((s, i) => (
             <div
               key={s.key}
@@ -93,48 +93,65 @@ export default function Confirmation({ order, onNewOrder }) {
             </div>
           ))}
         </div>
+
+        <p className="track-hint">
+          {status === 'READY'
+            ? '🔔 Your order is ready — please collect it at the counter.'
+            : status === 'COMPLETED'
+            ? '✅ Order completed. Thank you, enjoy your meal!'
+            : isUnverifiedUpi
+            ? '⏳ Order received! Waiting for UPI payment verification before kitchen starts.'
+            : '🍳 We are preparing your order fresh. Please take a seat!'}
+        </p>
+
+        <div className="confirm-summary">
+          <div className="cs-row">
+            <span>Name</span>
+            <strong>{liveOrder.customer_name}</strong>
+          </div>
+          <div className="cs-row">
+            <span>Type</span>
+            <strong>
+              {liveOrder.order_type === 'PACK'
+                ? '🥡 Pack / Takeaway'
+                : '🍽️ Eat Here'}
+            </strong>
+          </div>
+          <div className="cs-row">
+            <span>Payment</span>
+            <strong>
+              {liveOrder.payment_mode === 'UPI'
+                ? liveOrder.payment_verified
+                  ? '✅ UPI Paid (Verified)'
+                  : '⏳ UPI App (Pending Verification)'
+                : '💵 Pay at Counter (Cash / UPI)'}
+            </strong>
+          </div>
+          <ul className="summary-list">
+            {(liveOrder.items || []).map((c) => (
+              <li key={c.id}>
+                <span className="sum-name">
+                  {c.qty} × {c.name}
+                </span>
+                <span className="sum-price">{rupee(c.qty * c.price)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="cs-total">
+            <span>Total</span>
+            <strong>{rupee(liveOrder.total)}</strong>
+          </div>
+        </div>
+
+        <a className="btn btn-gold w-full" href={`tel:${RESTAURANT.phoneTel}`}>
+          📞 Need help? Call {RESTAURANT.phoneDisplay}
+        </a>
+        {onNewOrder && (
+          <button type="button" className="btn btn-ghost w-full" onClick={onNewOrder}>
+            + Place another order
+          </button>
+        )}
       </div>
-
-      <p className="track-hint">
-        {status === 'READY'
-          ? '🔔 Your order is ready — please collect it at the counter.'
-          : status === 'COMPLETED'
-          ? '✅ Order completed. Thank you, enjoy your meal!'
-          : isUnverifiedUpi
-          ? '⏳ Order received! Waiting for UPI payment verification before kitchen starts.'
-          : '🍳 We are preparing your order fresh. Please take a seat!'}
-      </p>
-
-      <div className="confirm-summary">
-        <div className="cs-row">
-          <span>Name</span>
-          <strong>{liveOrder.customer_name}</strong>
-        </div>
-        <div className="cs-row">
-          <span>Type</span>
-          <strong>
-            {liveOrder.order_type === 'PACK'
-              ? '🥡 Pack / Takeaway'
-              : '🍽️ Eat Here'}
-          </strong>
-        </div>
-        <div className="cs-row">
-          <span>Payment</span>
-          <strong>
-            {liveOrder.payment_mode === 'UPI'
-              ? liveOrder.payment_verified
-                ? '✅ UPI Paid (Verified)'
-                : '⏳ UPI App (Pending Verification)'
-              : '💵 Pay at Counter (Cash / UPI)'}
-          </strong>
-        </div>
-      </div>
-
-      {onNewOrder && (
-        <button type="button" className="btn-secondary" onClick={onNewOrder}>
-          + Place Another Order
-        </button>
-      )}
     </div>
   );
 }
