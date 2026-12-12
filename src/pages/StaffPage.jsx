@@ -542,6 +542,9 @@ export default function StaffPage() {
         <button type="button" className={`staff-tab ${tab === 'qr' ? 'active' : ''}`} onClick={() => setTab('qr')}>
           Print QR Poster
         </button>
+        <button type="button" className={`staff-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>
+          📜 History
+        </button>
       </nav>
 
       {tab === 'orders' && (
@@ -594,6 +597,8 @@ export default function StaffPage() {
       )}
 
       {tab === 'qr' && <QRPoster />}
+
+      {tab === 'history' && <OrderHistoryTab setToast={setToast} onDeleted={refreshOrders} />}
 
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -792,6 +797,139 @@ function CounterOrderPOS({ items, onCreated, setToast }) {
     </main>
   );
 }
+function OrderHistoryTab({ setToast, onDeleted }) {
+  const [dateFilter, setDateFilter] = useState('');
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = async (d) => {
+    setLoading(true);
+    try {
+      const data = await api.getOrderHistory(d);
+      setRows(data);
+    } catch (e) {
+      setToast(e?.message || 'Failed to load history');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load(dateFilter);
+  }, [dateFilter]);
+
+  const handleDelete = async (id, token) => {
+    if (!window.confirm(`Delete Token #${token} permanently from history?`)) return;
+    try {
+      await api.deleteOrderHistory(id);
+      setRows((prev) => prev.filter((r) => r.id !== id));
+      setToast(`Token #${token} deleted`);
+      if (onDeleted) onDeleted();
+    } catch (e) {
+      setToast(e?.message || 'Failed to delete');
+    }
+  };
+
+  const downloadCsv = () => {
+    const header = 'Date,Time,Token,Customer,Type,Payment,Status,Total(INR),Items\n';
+    const lines = rows.map((r) => {
+      const dt = new Date(r.created_at);
+      const timeStr = Number.isFinite(dt.getTime()) ? dt.toLocaleTimeString('en-IN') : '';
+      const itemStr = (r.items || []).map((i) => `${i.qty}x ${i.name}`).join(' | ');
+      return [
+        r.order_date || '',
+        `"${timeStr}"`,
+        r.token_number || '',
+        `"${(r.customer_name || '').replace(/"/g, '""')}"`,
+        r.order_type || '',
+        r.payment_mode || '',
+        r.status || '',
+        r.total || 0,
+        `"${itemStr.replace(/"/g, '""')}"`,
+      ].join(',');
+    });
+    const blob = new Blob([header + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `golden-food-history-${dateFilter || 'all'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const validRows = rows.filter((r) => r.status !== 'CANCELLED');
+  const sumTotal = validRows.reduce((s, r) => s + (Number(r.total) || 0), 0);
+
+  return (
+    <main className="manage-wrap">
+      <section className="panel">
+        <div className="panel-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <h3 className="panel-title">📜 Order &amp; Earning History</h3>
+            <p className="panel-sub">
+              {validRows.length} orders · Total: <strong>{rupee(sumTotal)}</strong>
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <input
+              type="date"
+              className="text-input"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+            />
+            {dateFilter && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDateFilter('')}>
+                All Dates
+              </button>
+            )}
+            <button type="button" className="btn btn-gold btn-sm" onClick={downloadCsv} disabled={rows.length === 0}>
+              ⬇ Excel/CSV
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <p className="panel-sub" style={{ marginTop: '12px' }}>Loading history...</p>
+        ) : rows.length === 0 ? (
+          <p className="panel-sub" style={{ marginTop: '12px' }}>No orders found for selected date.</p>
+        ) : (
+          <ul className="mg-list" style={{ marginTop: '12px' }}>
+            {rows.map((r) => {
+              const dt = new Date(r.created_at);
+              const timeText = Number.isFinite(dt.getTime())
+                ? dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                : '';
+              return (
+                <li key={r.id} className="mg-row" style={{ alignItems: 'flex-start', gap: '10px' }}>
+                  <div className="mg-info">
+                    <span className="mg-name">
+                      #{r.token_number} · {r.customer_name} ({rupee(r.total)})
+                    </span>
+                    <span className="mg-cat">
+                      📅 {r.order_date} · 🕒 {timeText} · {r.payment_mode} · {r.status}
+                    </span>
+                    <span className="mg-cat" style={{ opacity: 0.85 }}>
+                      {(r.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: '#3b1212', color: '#ff6b6b', border: '1px solid #ff6b6b' }}
+                    onClick={() => handleDelete(r.id, r.token_number)}
+                  >
+                    🗑️ Delete
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </main>
+  );
+}
+
 function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
   const [q, setQ] = useState('');
   const [newName, setNewName] = useState('');
@@ -935,7 +1073,7 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
             />
           </div>
         </div>
-        <ul className="mg-list">
+                <ul className="mg-list">
           {filtered.map((it) => (
             <MenuRow key={it.id} item={it} onSavePrice={savePrice} onToggleStock={toggleStock} />
           ))}
@@ -968,3 +1106,6 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
     </main>
   );
 }
+
+          
+          

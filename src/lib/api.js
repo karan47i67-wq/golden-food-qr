@@ -397,3 +397,45 @@ export async function getTodaySummary() {
     completedCount,
   };
 }
+export async function getOrderHistory(dateStr = '') {
+  if (isSupabaseConfigured && supabase) {
+    try {
+      let query = supabase
+        .from('orders')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300);
+
+      if (dateStr) {
+        query = query.eq('order_date', dateStr);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      warn('getOrderHistory', e);
+      throw new Error('Could not load order history.');
+    }
+  }
+  const all = local.listOrders().slice().reverse();
+  return dateStr ? all.filter((o) => o.order_date === dateStr) : all;
+}
+
+export async function deleteOrderHistory(id) {
+  if (isSupabaseConfigured && supabase) {
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_delete_order', {
+      p_pin: pin,
+      p_order_id: id,
+    });
+    if (error) {
+      warn('deleteOrderHistory', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid PIN session. Re-login.' : 'Failed to delete order.');
+    }
+    return true;
+  }
+  const filtered = local.listOrders().filter((o) => o.id !== id);
+  localStorage.setItem('gf_orders_v1', JSON.stringify(filtered));
+  return true;
+}
