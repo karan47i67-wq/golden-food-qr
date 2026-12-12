@@ -6,6 +6,7 @@ import { useActiveOrders, useMenu, useSettings } from '../lib/hooks.js';
 import { RESTAURANT, rupee, slugify } from '../lib/format.js';
 
 const AUTH_KEY = 'gf_staff_auth';
+const LOCKOUT_KEY = 'gf_pin_lockout';
 
 function useBell() {
   const ctxRef = useRef(null);
@@ -43,23 +44,52 @@ function useBell() {
   return ring;
 }
 
-function PinGate({ onUnlock, showHint }) {
+function PinGate({ onUnlock }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
   const [checking, setChecking] = useState(false);
+  const [fails, setFails] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(() => {
+    try {
+      return Number(sessionStorage.getItem(LOCKOUT_KEY) || 0);
+    } catch {
+      return 0;
+    }
+  });
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) return undefined;
+    const iv = setInterval(() => setNowTs(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, [lockedUntil]);
+
+  const secondsLeft = Math.max(0, Math.ceil((lockedUntil - nowTs) / 1000));
 
   const submit = async (e) => {
     e.preventDefault();
-    if (checking) return;
+    if (checking || secondsLeft > 0) return;
     setChecking(true);
     setErr('');
     try {
       const ok = await api.verifyStaffPin(pin);
       if (ok) {
+        setFails(0);
+        try { sessionStorage.removeItem(LOCKOUT_KEY); } catch {}
         onUnlock();
       } else {
-        setErr('Incorrect PIN. Try again.');
+        const nextFails = fails + 1;
+        setFails(nextFails);
         setPin('');
+        if (nextFails >= 5) {
+          const until = Date.now() + 60000;
+          setLockedUntil(until);
+          setNowTs(Date.now());
+          try { sessionStorage.setItem(LOCKOUT_KEY, String(until)); } catch {}
+          setErr('Too many wrong attempts. Locked for 60 seconds.');
+        } else {
+          setErr(`Incorrect PIN (${5 - nextFails} attempts left).`);
+        }
       }
     } catch (error) {
       setErr(error?.message || 'Connection error. Try again.');
@@ -86,14 +116,13 @@ function PinGate({ onUnlock, showHint }) {
             setPin(e.target.value);
             setErr('');
           }}
-          disabled={checking}
+          disabled={checking || secondsLeft > 0}
           autoFocus
         />
         {err && <p className="error-note">{err}</p>}
-        <button type="submit" className="btn btn-gold w-full" disabled={checking}>
-          {checking ? 'Checking...' : 'Unlock'}
+        <button type="submit" className="btn btn-gold w-full" disabled={checking || secondsLeft > 0}>
+          {secondsLeft > 0 ? `Locked (${secondsLeft}s)` : checking ? 'Checking...' : 'Unlock'}
         </button>
-        {showHint && <p className="gate-hint">Default PIN: 5911 (change it in Settings)</p>}
       </form>
     </div>
   );
@@ -107,9 +136,10 @@ function timeAgo(iso) {
   const m = Math.floor(s / 60);
   return m + ' min ago';
 }
-function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi }) {
+function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyPayment }) {
   const isReady = order.status === 'READY';
   const isUpi = order.payment_mode === 'UPI';
+  const isPaid = Boolean(order.payment_verified);
   const [busy, setBusy] = useState(false);
 
   const phoneMatch = (order.customer_name || '').match(/(\d{10})/);
@@ -127,7 +157,7 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
         <hr/>
         <h2 style="text-align:center;margin:6px 0">TOKEN #${order.token_number}</h2>
         <p style="margin:2px 0"><b>Type:</b> ${order.order_type === 'PACK' ? 'PACK' : 'EAT HERE'}</p>
-        <p style="margin:2px 0"><b>Pay:</b> ${order.payment_mode} (${order.payment_verified ? 'PAID' : 'CHECK COUNTER'})</p>
+        <p style="margin:2px 0"><b>Pay:</b> ${order.payment_mode} (${isPaid ? 'PAID' : 'UNPAID'})</p>
         <p style="margin:2px 0"><b>Customer:</b> ${order.customer_name}</p>
         <hr/>
         <table style="width:100%;font-size:13px">${rows}</table>
@@ -150,25 +180,33 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
       <div className="oc-badges">
         <span className="badge badge-type">{order.order_type === 'PACK' ? '🥡 PACK' : '🍽️ EAT HERE'}</span>
         <span className={`badge ${isUpi ? 'badge-upi' : 'badge-counter'}`}>
-          {isUpi ? '📲 UPI APP PAY – CHECK SOUNDBOX' : '💵 PAY AT COUNTER'}
+          {isPaid
+            ? isUpi
+              ? '✅ UPI PAID (VERIFIED)'
+              : '✅ CASH PAID (VERIFIED)'
+            : isUpi
+            ? '📲 PAY UPI AT COUNTER'
+            : '💵 PAY CASH AT COUNTER'}
         </span>
       </div>
 
-      <div
-        style={{
-          margin: '8px 0',
-          padding: '8px 10px',
-          borderRadius: '8px',
-          background: '#3b1212',
-          border: '1.5px solid #ff6b6b',
-          color: '#ffd166',
-          fontWeight: 800,
-          fontSize: '12px',
-          textAlign: 'center',
-        }}
-      >
-        ⚠️ NOTE: PEHLA COUNTER TE PAYMENT CHECK KARO ({isUpi ? 'UPI SOUNDBOX' : 'CASH'}) — FER ORDER READY KARO!
-      </div>
+      {!isPaid && (
+        <div
+          style={{
+            margin: '8px 0',
+            padding: '8px 10px',
+            borderRadius: '8px',
+            background: '#3b1212',
+            border: '1.5px solid #ff6b6b',
+            color: '#ffd166',
+            fontWeight: 800,
+            fontSize: '12px',
+            textAlign: 'center',
+          }}
+        >
+          ⚠️ NOTE: PEHLA COUNTER TE PAYMENT CHECK KARO ({isUpi ? 'UPI SOUNDBOX' : 'CASH'}) — FER ORDER READY KARO!
+        </div>
+      )}
 
       <div className="oc-name">{order.customer_name}</div>
 
@@ -204,57 +242,67 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
         </a>
       )}
 
-      {isUpi && (
-        <div style={{ marginBottom: '8px' }}>
-          {order.payment_verified ? (
-            <div
-              style={{
-                padding: '6px 10px',
-                borderRadius: '8px',
-                background: '#123b22',
-                color: '#4ade80',
-                border: '1px solid #4ade80',
-                fontWeight: 700,
-                textAlign: 'center',
-                fontSize: '13px',
-              }}
-            >
-              ✓ UPI Payment Verified
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              style={{
-                width: '100%',
-                background: '#3b2e12',
-                color: '#F5C542',
-                border: '1px solid #F5C542',
-                fontWeight: 700,
-              }}
-              onClick={async () => {
-                if (window.confirm('Confirm payment received on Soundbox / UPI App?')) {
-                  setBusy(true);
-                  try {
-                    await onVerifyUpi(order.id);
-                  } finally {
-                    setBusy(false);
-                  }
+      <div style={{ marginBottom: '8px' }}>
+        {isPaid ? (
+          <div
+            style={{
+              padding: '6px 10px',
+              borderRadius: '8px',
+              background: '#123b22',
+              color: '#4ade80',
+              border: '1px solid #4ade80',
+              fontWeight: 700,
+              textAlign: 'center',
+              fontSize: '13px',
+            }}
+          >
+            ✓ {isUpi ? 'UPI' : 'Cash'} Payment Verified
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            style={{
+              width: '100%',
+              background: '#3b2e12',
+              color: '#F5C542',
+              border: '1px solid #F5C542',
+              fontWeight: 700,
+            }}
+            onClick={async () => {
+              if (window.confirm(`Confirm ${isUpi ? 'UPI' : 'Cash'} payment received at counter?`)) {
+                setBusy(true);
+                try {
+                  await onVerifyPayment(order.id);
+                } finally {
+                  setBusy(false);
                 }
-              }}
-            >
-              {busy ? 'Verifying...' : '₹ Verify UPI Payment Received'}
-            </button>
-          )}
-        </div>
-      )}
+              }
+            }}
+          >
+            {busy ? 'Verifying...' : `₹ Verify ${isUpi ? 'UPI' : 'Cash'} Payment Received`}
+          </button>
+        )}
+      </div>
 
       <div className="oc-actions">
-        <button type="button" className="btn btn-ready" onClick={onReady} disabled={isReady || busy}>
+        <button
+          type="button"
+          className="btn btn-ready"
+          onClick={onReady}
+          disabled={isReady || busy || !isPaid}
+          title={!isPaid ? 'Verify payment first' : ''}
+        >
           {isReady ? '✓ Ready' : '✓ Mark Ready'}
         </button>
-        <button type="button" className="btn btn-complete" onClick={onComplete} disabled={busy}>
+        <button
+          type="button"
+          className="btn btn-complete"
+          onClick={onComplete}
+          disabled={busy || !isPaid}
+          title={!isPaid ? 'Verify payment first' : ''}
+        >
           Complete
         </button>
         <button
@@ -424,7 +472,7 @@ export default function StaffPage() {
   };
 
   if (!authed) {
-    return <PinGate onUnlock={unlock} showHint={api.backendMode === 'local'} />;
+    return <PinGate onUnlock={unlock} />;
   }
 
   const markReady = async (id) => {
@@ -457,12 +505,12 @@ export default function StaffPage() {
     }
   };
 
-  const verifyUpi = async (id) => {
+  const verifyPayment = async (id) => {
     try {
       await api.verifyOrderPayment(id);
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, payment_verified: true } : o)));
       refreshOrders();
-      setToast('UPI Payment Verified');
+      setToast('Payment Verified');
     } catch (e) {
       setToast(e?.message || 'Failed to verify payment');
     }
@@ -500,17 +548,17 @@ export default function StaffPage() {
             <span className="chip chip-ok">🔔 Sound On</span>
           )}
           <span className={`chip ${wakeState === 'on' ? 'chip-ok' : 'chip-warn'}`}>
-            {wakeState === 'on' ? '💡 Awake' : '🔒 Lock'}
+            {wakeState === 'on' ? '💡 Awake' : '💤 Sleep'}
           </span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={lock}>
-            Lock
+            🔒 Lock
           </button>
         </div>
       </header>
 
       {api.backendMode === 'local' && (
         <div className="mode-banner">
-          Offline mode — orders are saved on this device only. Add Supabase keys in Vercel for live multi-device sync.
+          Offline mode — orders are saved on this device only.
         </div>
       )}
 
@@ -518,14 +566,16 @@ export default function StaffPage() {
 
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', margin: '12px 16px 0' }}>
         <div style={{ background: '#1c1915', border: '1px solid #3a3122', borderRadius: '12px', padding: '12px' }}>
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>TODAY&apos;S TOTAL SALE</div>
+          <div style={{ fontSize: '11px', opacity: 0.75 }}>TODAY&apos;S VERIFIED SALE</div>
           <div style={{ fontSize: '20px', fontWeight: 800, color: '#F5C542' }}>{rupee(summary.totalSale)}</div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>{summary.totalOrders} orders · {summary.completedCount} completed</div>
+          <div style={{ fontSize: '11px', opacity: 0.7 }}>
+            {summary.completedCount} done · {summary.pendingPaymentCount || 0} unpaid
+          </div>
         </div>
         <div style={{ background: '#1c1915', border: '1px solid #3a3122', borderRadius: '12px', padding: '12px' }}>
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>UPI vs COUNTER</div>
+          <div style={{ fontSize: '11px', opacity: 0.75 }}>UPI vs CASH (VERIFIED)</div>
           <div style={{ fontSize: '14px', fontWeight: 700, color: '#4ade80', marginTop: '4px' }}>📲 UPI: {rupee(summary.upiSale)}</div>
-          <div style={{ fontSize: '14px', fontWeight: 700, color: '#60a5fa' }}>💵 Counter: {rupee(summary.counterSale)}</div>
+          <div style={{ fontSize: '14px', fontWeight: 700, color: '#60a5fa' }}>💵 Cash: {rupee(summary.counterSale)}</div>
         </div>
       </section>
 
@@ -565,7 +615,7 @@ export default function StaffPage() {
                   onReady={() => markReady(o.id)}
                   onComplete={() => complete(o.id)}
                   onReject={() => reject(o.id)}
-                  onVerifyUpi={verifyUpi}
+                  onVerifyPayment={verifyPayment}
                 />
               ))}
             </div>
@@ -651,14 +701,13 @@ function CounterOrderPOS({ items, onCreated, setToast }) {
         items: cart,
         total,
       });
-      if (payMode === 'UPI') {
-        try {
-          await api.verifyOrderPayment(order.id);
-        } catch {}
-      }
+      // Walk-in POS orders are paid at counter — mark verified immediately
+      try {
+        await api.verifyOrderPayment(order.id);
+      } catch {}
       setCart([]);
       setCustName('Walk-in Customer');
-      setToast(`Token #${order.token_number} Created!`);
+      setToast(`Token #${order.token_number} Created & Paid!`);
       onCreated();
     } catch (err) {
       setToast(err?.message || 'Failed to create counter order');
@@ -797,6 +846,17 @@ function CounterOrderPOS({ items, onCreated, setToast }) {
     </main>
   );
 }
+function formatIST(iso) {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return '';
+  return dt.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 function OrderHistoryTab({ setToast, onDeleted }) {
   const [dateFilter, setDateFilter] = useState('');
   const [rows, setRows] = useState([]);
@@ -845,10 +905,9 @@ function OrderHistoryTab({ setToast, onDeleted }) {
   };
 
   const downloadCsv = () => {
-    const header = 'Date,Time,Token,Customer,Type,Payment,Status,Total(INR),Items\n';
+    const header = 'Date,Time(IST),Token,Customer,Type,Payment,Verified,Status,Total(INR),Items\n';
     const lines = rows.map((r) => {
-      const dt = new Date(r.created_at);
-      const timeStr = Number.isFinite(dt.getTime()) ? dt.toLocaleTimeString('en-IN') : '';
+      const timeStr = formatIST(r.created_at);
       const itemStr = (r.items || []).map((i) => `${i.qty}x ${i.name}`).join(' | ');
       return [
         r.order_date || '',
@@ -857,6 +916,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
         `"${(r.customer_name || '').replace(/"/g, '""')}"`,
         r.order_type || '',
         r.payment_mode || '',
+        r.payment_verified ? 'YES' : 'NO',
         r.status || '',
         r.total || 0,
         `"${itemStr.replace(/"/g, '""')}"`,
@@ -871,7 +931,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
     URL.revokeObjectURL(url);
   };
 
-  const validRows = rows.filter((r) => r.status !== 'CANCELLED');
+  const validRows = rows.filter((r) => r.status !== 'CANCELLED' && r.payment_verified);
   const sumTotal = validRows.reduce((s, r) => s + (Number(r.total) || 0), 0);
 
   return (
@@ -881,7 +941,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
           <div>
             <h3 className="panel-title">📜 Order &amp; Earning History</h3>
             <p className="panel-sub">
-              {validRows.length} orders · Total: <strong>{rupee(sumTotal)}</strong>
+              {validRows.length} paid orders · Total: <strong>{rupee(sumTotal)}</strong>
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
@@ -917,43 +977,35 @@ function OrderHistoryTab({ setToast, onDeleted }) {
           <p className="panel-sub" style={{ marginTop: '12px' }}>No orders found for selected date.</p>
         ) : (
           <ul className="mg-list" style={{ marginTop: '12px' }}>
-            {rows.map((r) => {
-              const dt = new Date(r.created_at);
-              const timeText = Number.isFinite(dt.getTime())
-                ? dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-                : '';
-              return (
-                <li key={r.id} className="mg-row" style={{ alignItems: 'flex-start', gap: '10px' }}>
-                  <div className="mg-info">
-                    <span className="mg-name">
-                      #{r.token_number} · {r.customer_name} ({rupee(r.total)})
-                    </span>
-                    <span className="mg-cat">
-                      📅 {r.order_date} · 🕒 {timeText} · {r.payment_mode} · {r.status}
-                    </span>
-                    <span className="mg-cat" style={{ opacity: 0.85 }}>
-                      {(r.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ')}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ background: '#3b1212', color: '#ff6b6b', border: '1px solid #ff6b6b' }}
-                    onClick={() => handleDelete(r.id, r.token_number)}
-                  >
-                    🗑️ Delete
-                  </button>
-                </li>
-              );
-            })}
+            {rows.map((r) => (
+              <li key={r.id} className="mg-row" style={{ alignItems: 'flex-start', gap: '10px' }}>
+                <div className="mg-info">
+                  <span className="mg-name">
+                    #{r.token_number} · {r.customer_name} ({rupee(r.total)})
+                  </span>
+                  <span className="mg-cat">
+                    📅 {r.order_date} · 🕒 {formatIST(r.created_at)} IST · {r.payment_mode} ({r.payment_verified ? 'PAID' : 'UNPAID'}) · {r.status}
+                  </span>
+                  <span className="mg-cat" style={{ opacity: 0.85 }}>
+                    {(r.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: '#3b1212', color: '#ff6b6b', border: '1px solid #ff6b6b' }}
+                  onClick={() => handleDelete(r.id, r.token_number)}
+                >
+                  🗑️ Delete
+                </button>
+              </li>
+            ))}
           </ul>
         )}
       </section>
     </main>
   );
 }
-
-
 function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
   const [q, setQ] = useState('');
   const [newName, setNewName] = useState('');
@@ -1059,25 +1111,10 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
       <section className="panel">
         <h3 className="panel-title">Add New Item</h3>
         <form className="add-form" onSubmit={addItem}>
-          <input
-            className="text-input"
-            type="text"
-            placeholder="Item name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-          />
-          <input
-            className="text-input small"
-            type="number"
-            min="0"
-            placeholder="Price ₹"
-            value={newPrice}
-            onChange={(e) => setNewPrice(e.target.value)}
-          />
+          <input className="text-input" type="text" placeholder="Item name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <input className="text-input small" type="number" min="0" placeholder="Price ₹" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} />
           <select className="text-input" value={newCat} onChange={(e) => setNewCat(e.target.value)}>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
+            {CATEGORIES.map((c) => (<option key={c} value={c}>{c}</option>))}
           </select>
           <button type="submit" className="btn btn-gold">+ Add Item</button>
         </form>
@@ -1088,19 +1125,11 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
           <h3 className="panel-title">Menu Items ({filtered.length})</h3>
           <div className="mini-search">
             <span aria-hidden="true">🔍</span>
-            <input
-              type="search"
-              placeholder="Search items…"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              autoComplete="off"
-            />
+            <input type="search" placeholder="Search items…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
           </div>
         </div>
-                <ul className="mg-list">
-          {filtered.map((it) => (
-            <MenuRow key={it.id} item={it} onSavePrice={savePrice} onToggleStock={toggleStock} />
-          ))}
+        <ul className="mg-list">
+          {filtered.map((it) => (<MenuRow key={it.id} item={it} onSavePrice={savePrice} onToggleStock={toggleStock} />))}
           {filtered.length === 0 && <li className="mg-empty">No items match your search.</li>}
         </ul>
       </section>
@@ -1109,27 +1138,14 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
         <h3 className="panel-title">Settings</h3>
         <label className="field">
           <span className="field-label">Change Staff PIN (leave blank to keep current)</span>
-          <input
-            className="text-input"
-            type="password"
-            inputMode="numeric"
-            placeholder="New 4–8 digit PIN"
-            value={newPin}
-            maxLength={8}
-            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-          />
+          <input className="text-input" type="password" inputMode="numeric" placeholder="New 4–8 digit PIN" value={newPin} maxLength={8} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))} />
         </label>
         <label className="field">
           <span className="field-label">Restaurant UPI ID</span>
           <input className="text-input" type="text" value={upi} onChange={(e) => setUpi(e.target.value)} />
         </label>
-        <button type="button" className="btn btn-gold w-full" onClick={saveSettings}>
-          Save Settings
-        </button>
+        <button type="button" className="btn btn-gold w-full" onClick={saveSettings}>Save Settings</button>
       </section>
     </main>
   );
 }
-
-          
-          
