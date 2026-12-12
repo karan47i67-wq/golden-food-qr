@@ -138,6 +138,7 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
     `);
     win.document.close();
   };
+
   return (
     <div className={`order-card ${isNew ? 'is-new' : ''} ${isReady ? 'is-ready' : ''}`}>
       {isNew && <span className="oc-new-flag">NEW</span>}
@@ -274,7 +275,6 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
     </div>
   );
 }
-
 function MenuRow({ item, onSavePrice, onToggleStock }) {
   const [price, setPrice] = useState(String(item.price));
 
@@ -329,7 +329,6 @@ export default function StaffPage() {
   const [flash, setFlash] = useState([]);
   const [toast, setToast] = useState('');
   const [wakeState, setWakeState] = useState('off');
-
 
   const { settings, setSettings } = useSettings();
   const { items, setItems } = useMenu();
@@ -478,7 +477,8 @@ export default function StaffPage() {
     } catch (e) {
       setToast(e?.message || 'Failed to change shop status');
     }
-  };  return (
+  };
+  return (
     <div className="page staff-page">
       <header className="staff-header">
         <div className="sh-left">
@@ -515,6 +515,7 @@ export default function StaffPage() {
       )}
 
       {syncError && <div className="mode-banner">{syncError}</div>}
+
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', margin: '12px 16px 0' }}>
         <div style={{ background: '#1c1915', border: '1px solid #3a3122', borderRadius: '12px', padding: '12px' }}>
           <div style={{ fontSize: '11px', opacity: 0.75 }}>TODAY&apos;S TOTAL SALE</div>
@@ -531,6 +532,9 @@ export default function StaffPage() {
       <nav className="staff-tabs">
         <button type="button" className={`staff-tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
           Live Orders <span className="tab-count">{orders.length}</span>
+        </button>
+        <button type="button" className={`staff-tab ${tab === 'pos' ? 'active' : ''}`} onClick={() => setTab('pos')}>
+          + Counter Order
         </button>
         <button type="button" className={`staff-tab ${tab === 'manage' ? 'active' : ''}`} onClick={() => setTab('manage')}>
           Menu &amp; Shop
@@ -566,6 +570,17 @@ export default function StaffPage() {
         </main>
       )}
 
+      {tab === 'pos' && (
+        <CounterOrderPOS
+          items={items}
+          setToast={setToast}
+          onCreated={() => {
+            refreshOrders();
+            setTab('orders');
+          }}
+        />
+      )}
+
       {tab === 'manage' && (
         <MenuManager
           setSettings={setSettings}
@@ -582,6 +597,199 @@ export default function StaffPage() {
 
       {toast && <div className="toast">{toast}</div>}
     </div>
+  );
+}
+function CounterOrderPOS({ items, onCreated, setToast }) {
+  const [q, setQ] = useState('');
+  const [cart, setCart] = useState([]);
+  const [custName, setCustName] = useState('Walk-in Customer');
+  const [orderType, setOrderType] = useState('EAT_HERE');
+  const [payMode, setPayMode] = useState('COUNTER');
+  const [submitting, setSubmitting] = useState(false);
+
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return items
+      .filter((it) => it.is_available !== false)
+      .filter((it) => (!s ? true : it.name.toLowerCase().includes(s) || (it.category || '').toLowerCase().includes(s)))
+      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  }, [items, q]);
+
+  const addItem = (it) => {
+    setCart((prev) => {
+      const found = prev.find((c) => c.id === it.id);
+      if (found) return prev.map((c) => (c.id === it.id ? { ...c, qty: c.qty + 1 } : c));
+      return [...prev, { id: it.id, name: it.name, price: Number(it.price) || 0, qty: 1 }];
+    });
+  };
+
+  const changeQty = (id, delta) => {
+    setCart((prev) =>
+      prev
+        .map((c) => (c.id === id ? { ...c, qty: c.qty + delta } : c))
+        .filter((c) => c.qty > 0)
+    );
+  };
+
+  const total = cart.reduce((sum, c) => sum + c.qty * c.price, 0);
+
+  const placeCounterOrder = async (e) => {
+    e.preventDefault();
+    if (submitting || cart.length === 0) return;
+    const cleanName = custName.trim() || 'Walk-in Customer';
+    setSubmitting(true);
+    try {
+      const order = await api.createOrder({
+        customer_name: cleanName,
+        order_type: orderType,
+        payment_mode: payMode,
+        items: cart,
+        total,
+      });
+      if (payMode === 'UPI') {
+        try {
+          await api.verifyOrderPayment(order.id);
+        } catch {}
+      }
+      setCart([]);
+      setCustName('Walk-in Customer');
+      setToast(`Token #${order.token_number} Created!`);
+      onCreated();
+    } catch (err) {
+      setToast(err?.message || 'Failed to create counter order');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="manage-wrap">
+      <section className="panel">
+        <h3 className="panel-title">🧾 Quick Counter Order (Staff POS)</h3>
+        <div className="mini-search" style={{ marginTop: '8px' }}>
+          <span aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            placeholder="Search item to add..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            autoComplete="off"
+          />
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+            gap: '8px',
+            maxHeight: '260px',
+            overflowY: 'auto',
+            marginTop: '12px',
+          }}
+        >
+          {filtered.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              onClick={() => addItem(it)}
+              style={{
+                background: '#221d17',
+                border: '1px solid #3a3122',
+                borderRadius: '10px',
+                padding: '10px',
+                textAlign: 'left',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: '13px' }}>{it.name}</div>
+              <div style={{ color: '#F5C542', fontWeight: 800, fontSize: '13px', marginTop: '4px' }}>
+                + {rupee(it.price)}
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <h3 className="panel-title">Selected Items ({cart.reduce((s, c) => s + c.qty, 0)})</h3>
+        {cart.length === 0 ? (
+          <p className="panel-sub">Tap items above to build customer order.</p>
+        ) : (
+          <form onSubmit={placeCounterOrder}>
+            <ul className="mg-list" style={{ marginBottom: '12px' }}>
+              {cart.map((c) => (
+                <li key={c.id} className="mg-row">
+                  <div className="mg-info">
+                    <span className="mg-name">{c.name}</span>
+                    <span className="mg-cat">{rupee(c.price)} each</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeQty(c.id, -1)}>
+                      −
+                    </button>
+                    <strong>{c.qty}</strong>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeQty(c.id, 1)}>
+                      +
+                    </button>
+                    <strong style={{ minWidth: '55px', textAlign: 'right' }}>{rupee(c.qty * c.price)}</strong>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <label className="field">
+              <span className="field-label">Customer Name / Table No.</span>
+              <input
+                className="text-input"
+                type="text"
+                value={custName}
+                onChange={(e) => setCustName(e.target.value)}
+                placeholder="Walk-in Customer / Table 4"
+              />
+            </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
+              <button
+                type="button"
+                className={`btn ${orderType === 'EAT_HERE' ? 'btn-gold' : 'btn-ghost'}`}
+                onClick={() => setOrderType('EAT_HERE')}
+              >
+                🍽️ Eat Here
+              </button>
+              <button
+                type="button"
+                className={`btn ${orderType === 'PACK' ? 'btn-gold' : 'btn-ghost'}`}
+                onClick={() => setOrderType('PACK')}
+              >
+                🥡 Pack
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+              <button
+                type="button"
+                className={`btn ${payMode === 'COUNTER' ? 'btn-gold' : 'btn-ghost'}`}
+                onClick={() => setPayMode('COUNTER')}
+              >
+                💵 Cash Received
+              </button>
+              <button
+                type="button"
+                className={`btn ${payMode === 'UPI' ? 'btn-gold' : 'btn-ghost'}`}
+                onClick={() => setPayMode('UPI')}
+              >
+                📲 UPI Received
+              </button>
+            </div>
+
+            <button type="submit" className="btn btn-gold w-full" disabled={submitting}>
+              {submitting ? 'Creating Order...' : `✓ Generate Token & Send to Kitchen (${rupee(total)})`}
+            </button>
+          </form>
+        )}
+      </section>
+    </main>
   );
 }
 function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
@@ -760,4 +968,3 @@ function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop
     </main>
   );
 }
-
