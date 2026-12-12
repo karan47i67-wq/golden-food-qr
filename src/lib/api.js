@@ -437,3 +437,24 @@ export async function deleteOrderHistory(id) {
   localStorage.setItem('gf_orders_v1', JSON.stringify(filtered));
   return true;
 }
+export async function clearOrderHistory(dateStr = '') {
+  if (isSupabaseConfigured && supabase) {
+    const pin = getStoredPin();
+    const { error } = await supabase.rpc('staff_clear_history', {
+      p_pin: pin,
+      p_date: dateStr ? dateStr : null,
+    });
+    if (error) {
+      warn('clearOrderHistory', error);
+      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid PIN session. Re-login.' : 'Failed to clear history.');
+    }
+    return true;
+  }
+  if (dateStr) {
+    const filtered = local.listOrders().filter((o) => o.order_date !== dateStr);
+    localStorage.setItem('gf_orders_v1', JSON.stringify(filtered));
+  } else {
+    localStorage.setItem('gf_orders_v1', JSON.stringify([]));
+  }
+  return true;
+}

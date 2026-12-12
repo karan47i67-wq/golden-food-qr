@@ -819,7 +819,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
   }, [dateFilter]);
 
   const handleDelete = async (id, token) => {
-    if (!window.confirm(`Delete Token #${token} permanently from history?`)) return;
+    if (!window.confirm(`Are you sure you want to delete Token #${token} permanently?`)) return;
     try {
       await api.deleteOrderHistory(id);
       setRows((prev) => prev.filter((r) => r.id !== id));
@@ -827,6 +827,20 @@ function OrderHistoryTab({ setToast, onDeleted }) {
       if (onDeleted) onDeleted();
     } catch (e) {
       setToast(e?.message || 'Failed to delete');
+    }
+  };
+
+  const handleClearAll = async () => {
+    const label = dateFilter ? `all orders for ${dateFilter}` : 'ALL order history permanently';
+    if (!window.confirm(`⚠️ Are you sure you want to delete ${label}? This cannot be undone!`)) return;
+    if (!window.confirm('Final Confirmation: Delete permanently?')) return;
+    try {
+      await api.clearOrderHistory(dateFilter);
+      setRows([]);
+      setToast(dateFilter ? `History cleared for ${dateFilter}` : 'All history cleared');
+      if (onDeleted) onDeleted();
+    } catch (e) {
+      setToast(e?.message || 'Failed to clear history');
     }
   };
 
@@ -859,7 +873,6 @@ function OrderHistoryTab({ setToast, onDeleted }) {
 
   const validRows = rows.filter((r) => r.status !== 'CANCELLED');
   const sumTotal = validRows.reduce((s, r) => s + (Number(r.total) || 0), 0);
-
   return (
     <main className="manage-wrap">
       <section className="panel">
@@ -870,7 +883,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
               {validRows.length} orders · Total: <strong>{rupee(sumTotal)}</strong>
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
             <input
               type="date"
               className="text-input"
@@ -884,6 +897,15 @@ function OrderHistoryTab({ setToast, onDeleted }) {
             )}
             <button type="button" className="btn btn-gold btn-sm" onClick={downloadCsv} disabled={rows.length === 0}>
               ⬇ Excel/CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={rows.length === 0}
+              style={{ background: '#3b1212', color: '#ff6b6b', border: '1px solid #ff6b6b' }}
+              onClick={handleClearAll}
+            >
+              🗑️ Clear All
             </button>
           </div>
         </div>
