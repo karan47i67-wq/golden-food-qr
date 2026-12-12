@@ -873,6 +873,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
 
   const validRows = rows.filter((r) => r.status !== 'CANCELLED');
   const sumTotal = validRows.reduce((s, r) => s + (Number(r.total) || 0), 0);
+
   return (
     <main className="manage-wrap">
       <section className="panel">
@@ -951,6 +952,7 @@ function OrderHistoryTab({ setToast, onDeleted }) {
     </main>
   );
 }
+
 
 function MenuManager({ setSettings, items, setItems, shopOpen, upiId, toggleShop, setToast }) {
   const [q, setQ] = useState('');
