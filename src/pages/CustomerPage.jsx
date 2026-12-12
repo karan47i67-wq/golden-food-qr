@@ -27,6 +27,7 @@ import { useCart, useMenu, useSettings } from '../lib/hooks.js';
 import { LIMITS, RESTAURANT, isVeg, rupee } from '../lib/format.js';
 
 const LAST_ORDER_KEY = 'gf_last_order_ts';
+const ACTIVE_ORDER_ID_KEY = 'gf_active_order_id';
 
 const CATEGORY_ICONS = {
   All: LayoutGrid,
@@ -88,6 +89,21 @@ export default function CustomerPage() {
 
   const shopOpen = settings?.shop_open !== false;
   const upiId = settings?.upi_id || RESTAURANT.defaultUpi;
+
+  useEffect(() => {
+    try {
+      const savedId = localStorage.getItem(ACTIVE_ORDER_ID_KEY);
+      if (savedId) {
+        api.getOrder(savedId).then((ord) => {
+          if (ord && (ord.status === 'PREPARING' || ord.status === 'READY')) {
+            setPlacedOrder(ord);
+          } else {
+            localStorage.removeItem(ACTIVE_ORDER_ID_KEY);
+          }
+        }).catch(() => {});
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     const iv = setInterval(() => setCool(cooldownLeft()), 1000);
@@ -180,9 +196,8 @@ export default function CustomerPage() {
       const order = await api.createOrder({ ...payload, items: cart, total });
       try {
         localStorage.setItem(LAST_ORDER_KEY, String(Date.now()));
-      } catch {
-        // ignore
-      }
+        localStorage.setItem(ACTIVE_ORDER_ID_KEY, order.id);
+      } catch {}
       setCool(LIMITS.cooldownMs);
       clear();
       setCheckoutOpen(false);
@@ -201,6 +216,7 @@ export default function CustomerPage() {
           order={placedOrder}
           upiId={upiId}
           onNewOrder={() => {
+            try { localStorage.removeItem(ACTIVE_ORDER_ID_KEY); } catch {}
             setPlacedOrder(null);
             if (cooldownLeft() > 0) setToast('You can place another order in a moment.');
           }}

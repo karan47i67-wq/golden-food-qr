@@ -114,6 +114,30 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
 
   const phoneMatch = (order.customer_name || '').match(/(\d{10})/);
 
+  const printSlip = () => {
+    const win = window.open('', '_blank', 'width=320,height=520');
+    if (!win) return;
+    const rows = (order.items || [])
+      .map((c) => `<tr><td>${c.qty}x ${c.name}</td><td style="text-align:right">₹${c.qty * c.price}</td></tr>`)
+      .join('');
+    win.document.write(`
+      <html><body style="font-family:monospace;padding:12px;width:260px">
+        <h3 style="text-align:center;margin:0">GOLDEN FOOD</h3>
+        <p style="text-align:center;margin:4px 0">Rurka Kalan · 83607-70566</p>
+        <hr/>
+        <h2 style="text-align:center;margin:6px 0">TOKEN #${order.token_number}</h2>
+        <p style="margin:2px 0"><b>Type:</b> ${order.order_type === 'PACK' ? 'PACK' : 'EAT HERE'}</p>
+        <p style="margin:2px 0"><b>Pay:</b> ${order.payment_mode} (${order.payment_verified ? 'PAID' : 'CHECK COUNTER'})</p>
+        <p style="margin:2px 0"><b>Customer:</b> ${order.customer_name}</p>
+        <hr/>
+        <table style="width:100%;font-size:13px">${rows}</table>
+        <hr/>
+        <h3 style="text-align:right;margin:6px 0">TOTAL: ₹${order.total}</h3>
+        <script>window.print();setTimeout(()=>window.close(),500);</script>
+      </body></html>
+    `);
+    win.document.close();
+  };
   return (
     <div className={`order-card ${isNew ? 'is-new' : ''} ${isReady ? 'is-ready' : ''}`}>
       {isNew && <span className="oc-new-flag">NEW</span>}
@@ -128,6 +152,7 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
           {isUpi ? '📲 UPI APP PAY – CHECK SOUNDBOX' : '💵 PAY AT COUNTER'}
         </span>
       </div>
+
       <div
         style={{
           margin: '8px 0',
@@ -242,10 +267,14 @@ function OrderCard({ order, isNew, onReady, onComplete, onReject, onVerifyUpi })
         >
           ✕ Reject
         </button>
+        <button type="button" className="btn btn-ghost" onClick={printSlip}>
+          🖨️ Print
+        </button>
       </div>
     </div>
   );
 }
+
 function MenuRow({ item, onSavePrice, onToggleStock }) {
   const [price, setPrice] = useState(String(item.price));
 
