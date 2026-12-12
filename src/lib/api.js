@@ -115,7 +115,6 @@ export async function getMenu() {
       if (error) throw error;
 
       const seed = buildSeedMenu();
-      // If DB has fewer items than default menu, merge missing items without overwriting edited prices
       if (!Array.isArray(data) || data.length < seed.length) {
         await supabase
           .from('menu_items')
@@ -134,7 +133,6 @@ export async function getMenu() {
   }
   return local.getMenu();
 }
-
 
 export async function upsertMenuItem(item) {
   const row = {
@@ -164,6 +162,7 @@ export async function upsertMenuItem(item) {
   }
   return local.upsertMenuItem(row);
 }
+
 export async function createOrder(payload) {
   const cleanItems = (payload.items || []).map((c) => ({
     id: c.id,
@@ -194,13 +193,12 @@ export async function createOrder(payload) {
     customer_name: payload.customer_name,
     order_type: payload.order_type,
     payment_mode: payload.payment_mode,
-    payment_verified: payload.payment_mode === 'COUNTER',
+    payment_verified: false,
     items: cleanItems,
     total: Number(payload.total) || 0,
     status: 'PREPARING',
   });
 }
-
 function isActive(o) {
   return o && (o.status === 'PREPARING' || o.status === 'READY');
 }
@@ -354,6 +352,7 @@ export function subscribeSettings(onChange) {
     unsub();
   };
 }
+
 export async function getTodaySummary() {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
@@ -362,7 +361,7 @@ export async function getTodaySummary() {
     try {
       const { data, error } = await supabase
         .from('orders')
-        .select('id, payment_mode, total, status')
+        .select('id, payment_mode, payment_verified, total, status')
         .eq('order_date', today)
         .neq('status', 'CANCELLED');
       if (error) throw error;
@@ -378,12 +377,17 @@ export async function getTodaySummary() {
   let upiSale = 0;
   let counterSale = 0;
   let completedCount = 0;
+  let pendingPaymentCount = 0;
 
   for (const o of list) {
     const amt = Number(o.total) || 0;
-    totalSale += amt;
-    if (o.payment_mode === 'UPI') upiSale += amt;
-    else counterSale += amt;
+    if (o.payment_verified === true) {
+      totalSale += amt;
+      if (o.payment_mode === 'UPI') upiSale += amt;
+      else counterSale += amt;
+    } else {
+      pendingPaymentCount += 1;
+    }
     if (o.status === 'COMPLETED') completedCount += 1;
   }
 
@@ -393,8 +397,10 @@ export async function getTodaySummary() {
     counterSale,
     totalOrders: list.length,
     completedCount,
+    pendingPaymentCount,
   };
 }
+
 export async function getOrderHistory(dateStr = '') {
   if (isSupabaseConfigured && supabase) {
     try {
@@ -437,27 +443,7 @@ export async function deleteOrderHistory(id) {
   localStorage.setItem('gf_orders_v1', JSON.stringify(filtered));
   return true;
 }
-export async function clearOrderHistory(dateStr = '') {
-  if (isSupabaseConfigured && supabase) {
-    const pin = getStoredPin();
-    const { error } = await supabase.rpc('staff_clear_history', {
-      p_pin: pin,
-      p_date: dateStr ? dateStr : null,
-    });
-    if (error) {
-      warn('clearOrderHistory', error);
-      throw new Error(error.message?.includes('INVALID_PIN') ? 'Invalid PIN session. Re-login.' : 'Failed to clear history.');
-    }
-    return true;
-  }
-  if (dateStr) {
-    const filtered = local.listOrders().filter((o) => o.order_date !== dateStr);
-    localStorage.setItem('gf_orders_v1', JSON.stringify(filtered));
-  } else {
-    localStorage.setItem('gf_orders_v1', JSON.stringify([]));
-  }
-  return true;
-}
+
 export async function clearOrderHistory(dateStr = '') {
   if (isSupabaseConfigured && supabase) {
     const pin = getStoredPin();
